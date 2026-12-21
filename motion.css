@@ -191,7 +191,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 }
 
 /* Reduced motion keeps the same portrait composition, without a moving decoder. */
-[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:url(assets/motion/v8/arrival-mobile.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:url(assets/motion/v9/arrival-mobile.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=strata]::before{background-image:url(assets/motion/poster-strata-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=concrete]::before{background-image:url(assets/motion/poster-concrete-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=printing]::before{background-image:url(assets/motion/poster-printing-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
@@ -238,7 +238,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 }
 .story-motion .story-stage[data-live-arrival] .story-reader::before{opacity:.79}
 
-#arrival-flight{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;background:transparent;pointer-events:none;z-index:1;visibility:hidden}
+#arrival-flight{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;background:transparent;pointer-events:none;z-index:1;visibility:hidden}
 [data-mobile-story=portrait] #arrival-flight{display:block;height:max(var(--phone-stage-h),var(--phone-raster-h));}
 #stage[data-arrival-movie] #arrival-flight{visibility:visible}
 #stage[data-arrival-movie] #stars{visibility:hidden}
@@ -255,3 +255,17 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
  }
  .story-motion .story-stage[data-live-arrival] .story-reader strong{font-size:clamp(40px,6vw,88px)}
 }
+
+#square-title{font-size:clamp(38px,6.7vw,100px);text-shadow:0 2px 24px #05060885}
+@media(min-width:730px){#square-title{max-width:15ch}}
+
+#arrival-reserve{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none;z-index:1;visibility:hidden}
+#stage[data-arrival-reserve] #arrival-reserve{visibility:visible}
+#stage[data-arrival-reserve] #stars{visibility:hidden}
+@media(min-width:730px) and (prefers-reduced-motion:reduce){
+ .film-story .story-beat[data-scene=arrival]::before{
+   background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/v9/arrival-1080p.jpg)
+ }
+}
+
+[data-mobile-story=portrait] #arrival-reserve{height:max(var(--phone-stage-h),var(--phone-raster-h))}

@@ -26,19 +26,37 @@
     [0,130,.0,0,.0,0],[.45,130,.0,0,.0,0],[.55,50,.08,-.255,-.38,0],[.68,12.95,.72,-.03,.024,-.015],[.79,1.17,.93,.005,.076,-.033],
     [.88,.22,1,0,.12,-.016],[.94,.075,1,0,.14,-.004],[1,.024,1,0,0,0]
   ];
+  const legacyAnchor=()=>anchor().map((k,i)=>{
+    if(i===4)return [.79,1.17,.93,.045,-1.23,-.16];
+    if(i===5)return [.88,.22,1,.005,.12,-.09];
+    if(i===6)return [.94,.075,1,0,.045,-.04];
+    return k;
+  });
   function curve(q,key,log=false){
-    const c=anchor();
+    // Retain the original orbital look until the actual descent begins.
+    // The old post-.68 pitch key points above the horizon and then reverses:
+    // keep the new low-turn approach beyond that point without borrowing its
+    // interpolation tangent for the established Earth shot.
+    const c=q<=.68?legacyAnchor():anchor();
     let j=0;while(j<c.length-2&&q>c[j+1][0])j++;
     const a=c[j],b=c[j+1],m=c[Math.max(0,j-1)],n=c[Math.min(c.length-1,j+2)],x=p2((q-a[0])/(b[0]-a[0])),l=b[0]-a[0];
     const y=k=>log?Math.log(k[key]):k[key];
     const slope=(l,m,r)=>{if(l===m||m===r)return 0;const a=(y(m)-y(l))/(m[0]-l[0]),b=(y(r)-y(m))/(r[0]-m[0]);return a*b>0?2*a*b/(a+b):0;};
-    const out=(2*x*x*x-3*x*x+1)*y(a)+(x*x*x-2*x*x+x)*l*slope(m,a,b)+(-2*x*x*x+3*x*x)*y(b)+(x*x*x-x*x)*l*slope(a,b,n);
+    let ma=slope(m,a,b);
+    if(a[0]===.68&&q>.68&&key>=3){
+      const old=legacyAnchor(),natural=slope(old[2],old[3],old[4]),limit=3*Math.abs((y(b)-y(a))/l);
+      ma=Math.sign(natural)===Math.sign(y(b)-y(a))?Math.sign(natural)*Math.min(limit,Math.abs(natural)):0;
+    }
+    const out=(2*x*x*x-3*x*x+1)*y(a)+(x*x*x-2*x*x+x)*l*ma+(-2*x*x*x+3*x*x)*y(b)+(x*x*x-x*x)*l*slope(a,b,n);
     return log?Math.exp(out):out;
   }
   function path(p,cam,mobile){
     const base=unit(sub(cam.eye,G)), geoNorth=toWorld(90,0), focus=toWorld(53.3,18.3), square=toWorld(55.834323,37.622986);
     const radial=spherical(spherical(base,focus,s(.50,.69,p)),square,s(.681,.902,p));
-    const alt=curve(p,1,true);
+    // Holding slightly higher on the low-turn branch keeps recognizable
+    // terrain in the frame, instead of magnifying one patch before the cloud.
+    const altitudeBlend=s(.68,.786,p)*(1-s(.836,.883,p));
+    const alt=curve(p,1,true)*(1+.83*altitudeBlend);
     const eye=sum(G,xsc(radial,R+alt));
     const center=xsc(radial,-1);
     const right0=unit(cross(center,geoNorth));

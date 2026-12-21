@@ -31,17 +31,51 @@ const meshSources=new Map(), requested=new Map(), shots=new Map();
 const mounts = Object.fromEntries(ids.map(id=>[id,$(id)]));
 const hasAuthoredDesign=stage.hasAttribute('data-pavilion-glb');
 let legacyGroundAlpha=0,landMantle=0,landProgress=0,stageMeshLocked=false,authoredSite=false,wind=0;
-let arrivalMedium='',arrivalWaitAt=0,arrivalVideoAdded=false,arrivalWanted=0,arrivalFresh=false,arrivalPainted=false;
-const arrivalFlight=$('arrival-flight'),isRender=Boolean(test&&params.has('render3d'));
-const useArrivalMovie=()=>Boolean(portraitActive&&arrivalFlight?.dataset.src&&!isRender&&!(test&&params.has('live3d')));
-function landingMovie(){
-  if(!useArrivalMovie()||arrivalVideoAdded)return;
-  arrivalVideoAdded=true;arrivalFlight.defaultMuted=arrivalFlight.muted=true;
-  arrivalFlight.playsInline=true;arrivalFlight.setAttribute('webkit-playsinline','');
-  arrivalFlight.preload='auto';arrivalFlight.src=arrivalFlight.dataset.src;
+let arrivalMedium='',arrivalWaitAt=0,arrivalVideoMode='',arrivalSources=[],arrivalWanted=0,arrivalFresh=false,arrivalPainted=false;
+const arrivalFlight=$('arrival-flight'),arrivalReserve=$('arrival-reserve'),isRender=Boolean(test&&params.has('render3d'));
+let arrivalReserveReady=false,arrivalReserveMode='',arrivalReserveFull=false,arrivalReserveRequest=false,arrivalPromoteAt=0;
+function prewarmArrivalReserve(){
+  const mode=arrivalProfile();
+  if(!arrivalReserve||!mode)return;
+  if(arrivalReserveMode!==mode){
+    arrivalReserveMode=mode;arrivalReserveReady=false;arrivalReserveFull=false;arrivalReserveRequest=false;
+    let tiny='';
+    try{tiny=JSON.parse($('v9-arrival-reserve')?.textContent||'{}')[mode]}catch{}
+    arrivalReserve.onload=()=>{if(mode===arrivalReserveMode){arrivalReserveReady=Boolean(arrivalReserve.naturalWidth);schedule();}};
+    // The exact small opening frame survives a blocked external JPEG, and
+    // mobile need not download a second image while the proper video loads.
+    if(tiny)arrivalReserve.src=tiny;
+  }
+  if(arrivalReserveRequest||mode==='portrait'&&arrivalMedium!=='geometry')return;
+  arrivalReserveRequest=true;
+  const full=new Image();full.decoding='async';
+  full.onload=()=>{
+    if(!full.naturalWidth)return;
+    const take=()=>{
+      if(mode!==arrivalReserveMode)return;
+      arrivalReserve.src=full.src;arrivalReserveFull=true;schedule();
+    };
+    if(full.decode)full.decode().then(take,take);else take();
+  };
+  full.src=mode==='portrait'?arrivalReserve.dataset.phoneSrc:arrivalReserve.dataset.src;
+}
+const touchArrival=matchMedia('(pointer:coarse)');
+function arrivalProfile(){
+  if(!arrivalFlight||isRender||test&&params.has('live3d'))return '';
+  if(portraitActive)return arrivalFlight.dataset.src?'portrait':'';
+  return arrivalFlight.dataset.wideSrc?'wide':'';
+}
+const useArrivalMovie=()=>Boolean(arrivalProfile());
+function selectArrivalSource(){
+  const next=arrivalSources.shift();
+  if(!next)return false;
+  arrivalFresh=false;
+  arrivalFlight.src=next;arrivalFlight.load();return true;
+}
+if(arrivalFlight){
+  arrivalFlight.defaultMuted=arrivalFlight.muted=true;arrivalFlight.playsInline=true;
+  arrivalFlight.setAttribute('webkit-playsinline','');
   arrivalFlight.addEventListener('loadedmetadata',()=>{
-    // Safari can defer loadeddata for an offscreen paused movie. Request the
-    // opening frame without starting a second autoplay timeline.
     try{if(arrivalFlight.readyState<2)arrivalFlight.currentTime=.002;}catch{}
   });
   const ready=()=>{if(arrivalFlight.readyState>=2){arrivalFresh=true;schedule();}};
@@ -50,8 +84,29 @@ function landingMovie(){
     ready();
     if(arrivalMedium==='movie'){paintArrivalSample();schedule();}
   });
-  arrivalFlight.addEventListener('error',()=>{arrivalFresh=false;if(arrivalMedium==='movie'){arrivalMedium='geometry';arrivalPainted=false;stage.removeAttribute('data-arrival-movie');}schedule();});
-  arrivalFlight.load();
+  arrivalFlight.addEventListener('error',()=>{
+    arrivalFresh=false;
+    if(selectArrivalSource()){
+      if(arrivalMedium==='movie'){arrivalMedium='';arrivalPainted=false;}
+      schedule();return;
+    }
+    prewarmArrivalReserve();
+    if(arrivalMedium==='movie'){arrivalMedium='geometry';arrivalPainted=false;stage.removeAttribute('data-arrival-movie');}
+    schedule();
+  });
+}
+function landingMovie(){
+  const mode=arrivalProfile();
+  if(!mode||arrivalVideoMode===mode)return;
+  arrivalVideoMode=mode;arrivalFresh=false;arrivalPainted=false;arrivalMedium='';arrivalWaitAt=0;
+  arrivalFlight.preload='auto';
+  const file=arrivalFlight.dataset;
+  if(mode==='portrait')arrivalSources=[file.src];
+  else {
+    const top=(!touchArrival.matches&&innerWidth>=1100&&(window.Motion60?.profile()||'1080p')==='2160p')?file.wideUltra:'';
+    arrivalSources=[top,file.wideSrc].filter(Boolean);
+  }
+  selectArrivalSource();
 }
 function paintArrivalSample(){
   if(!arrivalFresh||arrivalFlight.seeking||!Number.isFinite(arrivalFlight.duration))return;
@@ -206,8 +261,13 @@ function prepare(p){
   if(p>.41)engine?.loadRegion('regional');
   if(p>.63)engine?.loadRegion('near');
   if(p>.07&&!pref.matches)landingMovie();
-  if(hasAuthoredDesign&&(useArrivalMovie()?p>.55&&!arrivalFresh:p>.10))engine?.loadAuthored();
-  if(p>.74&&!engine?.authored)engine?.loadScreen();
+  if(p>.38&&!arrivalFresh)prewarmArrivalReserve();
+  // Do not race a video download with GLB decompression on a phone. A
+  // registered image is already in the document for normal cold starts.
+  const movieSet=useArrivalMovie();
+  const needsGeometry=!movieSet||arrivalMedium==='geometry'&&!arrivalReserveReady;
+  if(hasAuthoredDesign&&needsGeometry&&p>(movieSet?.60:.10))engine?.loadAuthored();
+  if(p>.74&&needsGeometry&&!engine?.authored)engine?.loadScreen();
   if(p>.6&&!liveLanding()&&!prepPhoto){
     prepPhoto=true;const im=new Image();im.src='assets/vdnkh.jpg';
     im.decode().then(()=>{nearPhoto=true;$('archive').style.backgroundImage='url("assets/vdnkh.jpg")';schedule()}).catch(()=>{});
@@ -379,7 +439,8 @@ function makeCameras(p){
   if(camMemo?.p===p&&camMemo.w===width&&camMemo.h===height&&camMemo.mobile===mobile)return camMemo;
   const base=camera(QIDENT,4.7,[0,0,0]);
   const c0=self.OrbitEarth.path(p,base,mobile);
-  const cam=pose(c0.eye,c0.F,c0.R,c0.V,.006,350,.38);
+  const fov=.38+.12*soft(.680,.782,p)*(1-soft(.826,.881,p));
+  const cam=pose(c0.eye,c0.F,c0.R,c0.V,.006,350,fov);
   return camMemo={p,w:width,h:height,mobile,base,cam,site:null};
 }
 function draw(now){
@@ -398,23 +459,32 @@ function draw(now){
   show('explore',!launch&&p<.124);
   show('objects',!launch&&!selected&&p>.12&&p<.505);
   show('focus',Boolean(selected&&!launch));
-  const earlyTitle=live?(1-step(.976,1.0,raw)):1;
-  show('vdnkh',p>.954&&earlyTitle>.01&&(Boolean(engine?.siteTris)||nearPhoto));
+  const earlyTitle=live?(1-step(.982,1.0,raw)):1;
+
   fade('hero',1-step(.076,.147,p));
   fade('explore',1-step(.075,.118,p));
-  fade('vdnkh',earlyTitle*step(.955,.988,p));
+  fade('vdnkh',earlyTitle*step(.948,.966,p));
 
   // The regional and square frames use unrelated units. Exchange them once,
   // at optical depth where the foreground volume completely occludes both.
   // Progress never depends on direction, elapsed time or the video autoplay.
   const square=live&&p>=.881;
   const movieEligible=useArrivalMovie()&&live;
-  if(!movieEligible||p<.870){arrivalMedium='';arrivalWaitAt=0;arrivalPainted=false;}
+  if(!movieEligible||p<.870){arrivalMedium='';arrivalWaitAt=0;arrivalPainted=false;arrivalPromoteAt=0;}
+  // If the exact opening frame stood guard on a slow first visit, start
+  // motion under that same frame, then converge gently to the current
+  // scroll position without cutting to a new angle.
+  if(square&&movieEligible&&arrivalMedium==='geometry'&&arrivalFresh&&
+     arrivalReserveReady&&stage.hasAttribute('data-arrival-reserve')&&!arrivalFlight.seeking){
+    arrivalMedium='movie';arrivalPromoteAt=now;arrivalPainted=true;
+  }
   if(movieEligible&&square&&!arrivalMedium){
     if(arrivalFresh)arrivalMedium='movie';
     else {
       if(!arrivalWaitAt)arrivalWaitAt=now;
-      if(arrivalFlight.error||now-arrivalWaitAt>1450)arrivalMedium='geometry';
+      if(arrivalFlight.error||now-arrivalWaitAt>1450){
+        arrivalMedium='geometry';prewarmArrivalReserve();
+      }
       else schedule();
     }
   }
@@ -426,6 +496,11 @@ function draw(now){
   // Never swap scenes beneath a visible pavilion if the mesh arrives late.
   if(p<.858){stageMeshLocked=false;authoredSite=Boolean(engine?.authored);}
   if(square&&!stageMeshLocked){stageMeshLocked=true;authoredSite=Boolean(engine?.authored);}
+  // Only for actual failed/slow native video: the exact rendered opening
+  // frame is a still reserve, never presented as a moving scene. Do not put
+  // the exhibition title over unregistered, generic SiteWorld geometry.
+  const usingStill=movieEligible&&square&&arrivalMedium==='geometry'&&arrivalReserveReady&&(!arrivalFlight.error||!authoredSite);
+  stage.toggleAttribute('data-arrival-reserve',usingStill);
   const mantle=waitingMovie?1:live?soft(.858,.880,p)*(1-soft(.883,.913,p)):0;
   landMantle=mantle;
   const shotP=reduce ? (p<.52?p:p<.72?.60:p<.925?.78:p<.958?.909:1) : p;
@@ -433,13 +508,17 @@ function draw(now){
   const reveal=clamp((visual-.870)/.256);
   if(movingMovie){
     const moviePhase=clamp((visual-.881)/.245);
-    arrivalWanted=moviePhase*(arrivalFlight.duration||4);
+    const approach=arrivalPromoteAt?soft(0,320,now-arrivalPromoteAt):1;
+    arrivalWanted=moviePhase*(arrivalFlight.duration||4)*approach;
+    if(approach<1)schedule();else arrivalPromoteAt=0;
     paintArrivalSample();
   }
+  const hasProjectView=movingMovie&&arrivalPainted||usingStill||square&&authoredSite;
+  show('vdnkh',p>.948&&earlyTitle>.01&&hasProjectView);
   stage.toggleAttribute('data-arrival-movie',movingMovie&&arrivalPainted);
   landProgress=live?reveal:0;
   let siteCam=null;
-  if(square&&!movingMovie&&!waitingMovie||!live&&engine?.siteTris&&shotP>.875){
+  if(square&&!movingMovie&&!waitingMovie&&!usingStill&&(!movieEligible||authoredSite&&engine?.authored)||!live&&engine?.siteTris&&shotP>.875){
     const s=authoredSite&&engine.authored?self.SiteWorld.authoredPath(reveal,portraitActive):self.SiteWorld.path(.846+.154*reveal,mobile);
     const zoom=portraitActive&&authoredSite?clamp((width/height)/.5,1,1.12):1;
     siteCam=pose(s.eye,s.F,s.R,s.V,.035,480,Math.atan(Math.tan(s.fov)/zoom));
@@ -454,7 +533,11 @@ function draw(now){
     previousCloud=now;schedule();
   }else previousCloud=0;
   const cloudTravel=clamp((shotP-.735)/.23);
-  const cloudAlpha=launch?1:(square?1-soft(.886,.925,p):step(.745,.802,shotP))*(reduce?.65:1);
+  // The planet's own moving cloud layer remains untouched. Delay the added
+  // near-camera deck so coastline and textured land stay readable until .84;
+  // only the short registered landing bridge fully closes the view.
+  const approachClarity=.47+.12*step(.810,.850,p)+.41*step(.850,.880,p);
+  const cloudAlpha=launch?1:(square?1-soft(.886,.925,p):step(.745,.802,shotP)*approachClarity)*(reduce?.65:1);
   const siteAlpha=siteCam?(live?1:step(.875,.939,shotP)):0;legacyGroundAlpha=siteAlpha;
   const archiveAlpha=!live&&!engine?.siteTris&&nearPhoto?step(.855,.95,shotP):0;
   show('archive',archiveAlpha>.0001);fade('archive',archiveAlpha);
@@ -467,9 +550,10 @@ function draw(now){
     const skyAlpha=(launch?0:1-step(.64,.811,shotP))*(selected?.54:1);
     if(!skyStamp||skyMemo?.cam!==cam||skyMemo.opacity!==skyAlpha){drawSky(cam,skyAlpha);skyMemo={cam,opacity:skyAlpha};}
   }
-  const totalCloud=Math.max(cloudAlpha,mantle);
-  stage.toggleAttribute('data-arrival-clear',movingMovie&&totalCloud<=.004);
-  if(engine&&!spaceMovie&&(!movingMovie||totalCloud>.004)){
+  const missingMedia=movieEligible&&square&&!movingMovie&&!usingStill&&!siteCam;
+  const totalCloud=Math.max(cloudAlpha,mantle,missingMedia?.88:0);
+  stage.toggleAttribute('data-arrival-clear',(movingMovie||usingStill)&&totalCloud<=.004);
+  if(engine&&!spaceMovie&&(!(movingMovie||usingStill)||totalCloud>.004)){
     engine.begin(launch?base:cam,launch||mantle>=.9999?0:earthVis,reduce?0:cloudCycle);
     if(!launch&&mantle<.955&&siteAlpha>.004)engine.ground(siteCam,siteAlpha,authoredSite);
     // Evaluate the bridge volume using the continuously interpolated orbital
@@ -614,7 +698,7 @@ window.addEventListener('hashchange',()=>hash());
 started=performance.now();restore();rescale();requestAnimationFrame(()=>hash(false));
 const primeLanding=()=>{
   if(pref.matches)return;
-  if(useArrivalMovie())landingMovie();
+  if(useArrivalMovie()){landingMovie();if(arrivalProfile()==='wide')prewarmArrivalReserve();}
   else if(hasAuthoredDesign)engine?.loadAuthored();
 };
 // Keep startup video and poster first. Prime the arrival decoder just before
@@ -633,6 +717,6 @@ if(test)self.filmQA={
   }}:{}),
   read:()=>({p:phase,sample:visualP,depth:landMantle,landingProgress:landProgress,siteLive:liveLanding(),authoredSite,authoredTriangles:engine?.authoredTriangles||0,
     arrivalMedium,arrivalReady:arrivalFresh,arrivalWanted,arrivalAt:arrivalFlight?.currentTime||0,
-    arrivalSource:arrivalFlight?.currentSrc.split('/').pop(),arrivalMode:getComputedStyle(arrivalFlight).visibility,cloudRaster:engine?.cloudRaster?.()||null,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
+    arrivalSource:arrivalFlight?.currentSrc.split('/').pop(),reserveReady:arrivalReserveReady,reserveFull:arrivalReserveFull,reserveMode:arrivalReserveMode,reserveShown:stage.hasAttribute('data-arrival-reserve'),arrivalMode:getComputedStyle(arrivalFlight).visibility,cloudRaster:engine?.cloudRaster?.()||null,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
   go:p=>to(p,'instant'),earthFrames:()=>viewTelemetry.slice()
 };
