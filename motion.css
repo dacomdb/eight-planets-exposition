@@ -90,6 +90,9 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 }
 
 /* Only the scroll position controls this match cut from live Earth to the pavilion. */
+#landing-match{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden;opacity:0}
+#landing-match img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
+@media(prefers-reduced-motion:reduce){#landing-match{display:none!important}}
 
 
 /* The story clock keeps a stable small viewport. The painted window fills the
@@ -118,7 +121,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 [data-mobile-story=portrait] .route{height:calc(var(--phone-stage-h) * 7.1)}
 @media(prefers-reduced-motion:no-preference){
  :root[data-mobile-story=portrait][data-phone-paint-ready=true]{transition:--phone-raw-y .14s cubic-bezier(.25,.55,.44,1)}
- [data-mobile-story=portrait] .route{height:calc(max(3200px,calc(var(--phone-stage-h) * 7.1)) + 2 * var(--phone-stage-h))}
+ [data-mobile-story=portrait] .route{height:calc(max(3200px,calc(var(--phone-stage-h) * 7.1)) + var(--phone-stage-h))}
 }
 [data-mobile-story=portrait] .route{min-height:3200px}
 [data-mobile-story=portrait] .stage{height:var(--phone-stage-h)}
@@ -128,7 +131,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
  top:calc(var(--phone-paint-top) + max(24px,calc(env(safe-area-inset-top,0px) + 14px)));
  bottom:calc(var(--phone-stage-h) - var(--phone-paint-h) - var(--phone-paint-top) + var(--phone-caption-safe))
 }
-[data-mobile-story=portrait] .story-motion{margin-top:calc(-3 * var(--phone-stage-h))}
+[data-mobile-story=portrait] .story-motion{margin-top:calc(-2 * var(--phone-stage-h))}
 [data-mobile-story=portrait] .story-motion .story-stage{
  height:var(--phone-stage-h);margin-bottom:calc(-1 * var(--phone-stage-h));
  overflow:visible;background:transparent;transition:none
@@ -138,17 +141,20 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 [data-mobile-story=portrait] .story-motion .story-beat:last-child{min-height:calc(var(--phone-stage-h) * 1.15)}
 [data-mobile-story=portrait] .film-story::after{height:calc(var(--phone-stage-h) * .32)}
 [data-mobile-story=portrait] .story-motion .story-stage[data-entered=true][data-handoff]{opacity:1}
-[data-mobile-story=portrait] .story-motion .story-stage[data-handoff] .story-media{background-image:var(--shot-handoff)}
+[data-mobile-story=portrait] .story-motion .story-stage[data-handoff] .story-media{background-image:var(--portrait-handoff)}
+[data-mobile-story=portrait] #landing-match,
 [data-mobile-story=portrait] .story-motion .story-stage>.story-window{
  display:block;position:absolute;inset:0 0 auto;overflow:hidden;height:var(--phone-raster-h);
  background:var(--phone-field);
 }
+[data-mobile-story=portrait] #landing-match img,
 [data-mobile-story=portrait] .story-motion .story-stage .story-media{
  inset:var(--phone-art-y) 0 auto;width:100%;height:var(--phone-art-h)
 }
 [data-mobile-story=portrait] .story-motion .story-stage .story-media{
  background-position:center;background-size:cover;background-repeat:no-repeat;overflow:hidden
 }
+[data-mobile-story=portrait] #landing-match img,
 [data-mobile-story=portrait] .story-motion .motion-clip{
  object-fit:cover;object-position:center
 }
@@ -164,7 +170,10 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
    radial-gradient(ellipse farthest-corner at 10% 89%,rgb(5 8 7 / .80),rgb(7 10 8 / .52) 29%,rgb(7 10 8 / .23) 53%,transparent 77%),
    linear-gradient(180deg,transparent 37%,rgb(8 10 8 / .13) 58%,rgb(6 9 7 / .49) 82%,rgb(6 9 7 / .74) 100%);
 }
-
+[data-mobile-story=portrait] #landing-match img{
+ -webkit-mask-image:linear-gradient(to bottom,transparent,#000 var(--landing-feather,0px),#000 calc(100% - var(--landing-feather,0px)),transparent);
+ mask-image:linear-gradient(to bottom,transparent,#000 var(--landing-feather,0px),#000 calc(100% - var(--landing-feather,0px)),transparent);
+}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat{
  min-height:max(var(--phone-stage-h),var(--phone-raster-h));padding-bottom:var(--phone-caption-safe)
 }
@@ -181,107 +190,20 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 @media(min-width:730px) and (prefers-reduced-motion:no-preference){
  /* The compositor keeps painting the complete old sticky frame if a wheel
     step arrives before JavaScript can make the new story layer visible. */
- .route{height:calc(max(3200px,710svh) + 200svh)}
- .story-motion{margin-top:-300svh}
+ .route{height:calc(max(3200px,710svh) + 100svh)}
+ .story-motion{margin-top:-200svh}
 }
 @media(min-width:730px){
  .story-motion .story-stage[data-entered=true][data-handoff]{opacity:1}
- .story-motion .story-stage[data-handoff=arrival] .story-media{background-image:url(assets/motion/v10/arrival-1080p.jpg)}
+ .story-motion .story-stage[data-handoff=arrival] .story-media{background-image:url(assets/arrival-first-2160p.jpg)}
  .story-motion .story-stage[data-handoff=strata] .story-media{background-image:url(assets/motion/poster-strata.jpg)}
 }
 
 /* Reduced motion keeps the same portrait composition, without a moving decoder. */
-[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:url(assets/motion/v10/arrival-mobile.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:url(assets/motion/arrival-first-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=strata]::before{background-image:url(assets/motion/poster-strata-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=concrete]::before{background-image:url(assets/motion/poster-concrete-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=printing]::before{background-image:url(assets/motion/poster-printing-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=shell]::before{background-image:url(assets/motion/poster-shell-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=gallery]::before{background-image:url(assets/motion/poster-gallery-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=roof]::before{background-image:url(assets/motion/poster-roof-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
-
-/* One registered shot behind an irregular cloud edge; only a thin moving band
-   mixes layers. At the end no filter or mask is left above the first frame. */
-@media(max-width:729px){
- html[data-phone-gutter=classic]{scrollbar-width:none;scrollbar-gutter:auto}
- html[data-phone-gutter=classic]::-webkit-scrollbar{display:none;width:0;height:0}
-}
-
-.story-motion .story-stage[data-handoff] .story-media{background-image:var(--shot-handoff)}
-.story-motion .story-stage[data-exit=back]{pointer-events:none;transform:translateY(var(--exit-y,0px));animation:v7-return .23s ease-out both}
-@keyframes v7-return{from{opacity:1}to{opacity:0}}
-/* Match the live shot even if scripts are disabled or motion is reduced. */
-.film-story:not(.story-motion) .story-beat:is([data-v7-master],[data-v8-master])::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),var(--v7-wide)}
-@media(max-width:729px) and (orientation:portrait){
- .film-story:not(.story-motion) .story-beat:is([data-v7-master],[data-v8-master])::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),var(--v7-phone)}
-}
-[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat:is([data-v7-master],[data-v8-master])::before{background-image:var(--v7-phone)}
-
-
-
-/* One pinned WebGL surface is shared by the final descent and the first beat.
-   Caption paint is transparent; the first live shot is never a photograph. */
-.story-motion .story-stage[data-live-arrival],
-.story-motion .story-stage[data-live-arrival]>.story-window,
-.story-motion .story-stage[data-live-arrival] .story-media{background:transparent}
-@media (max-width:729px) and (orientation:landscape) and (prefers-reduced-motion:no-preference){
- .route{height:calc(max(3200px,710svh) + 100svh)}
- .has-story .story-motion{margin-top:-200svh}
-}
-
-[data-mobile-story=portrait] .stage[data-mobile-flight]{overflow:visible}
-[data-mobile-story=portrait] .stage[data-mobile-flight] :is(#world,#stars,.fallback,.vignette){
- height:max(var(--phone-stage-h),var(--phone-raster-h));
-}
-
-[data-mobile-story=portrait] .story-motion .story-stage[data-live-arrival] .story-shade{
- background:linear-gradient(180deg,transparent 58%,rgb(8 10 8 / .09) 66%,rgb(6 9 7 / .55) 82%,rgb(6 9 7 / .82) 100%);
-}
-.story-motion .story-stage[data-live-arrival] .story-reader::before{opacity:.79}
-
-#arrival-flight{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;background:transparent;pointer-events:none;z-index:1;visibility:hidden}
-[data-mobile-story=portrait] #arrival-flight{display:block;height:max(var(--phone-stage-h),var(--phone-raster-h));}
-#stage[data-arrival-movie] #arrival-flight{visibility:visible}
-#stage[data-arrival-movie] #stars{visibility:hidden}
-
-#stage[data-arrival-clear] :is(#world,#fallback){visibility:hidden}
-
-@media(min-width:730px){
- .story-motion .story-stage[data-live-arrival] .story-shade{
-   background:radial-gradient(ellipse 49vw 38vh at 15% 11%,rgb(5 8 7 / .65),rgb(7 10 8 / .29) 58%,transparent 100%),
-              linear-gradient(180deg,transparent 76%,rgb(6 9 7 / .10) 88%,rgb(6 9 7 / .40) 100%);
- }
- .story-motion .story-stage[data-live-arrival] .story-reader{
-   top:clamp(52px,10svh,116px);bottom:auto;width:min(560px,calc(100vw - 2*var(--pad)));
- }
- .story-motion .story-stage[data-live-arrival] .story-reader strong{font-size:clamp(40px,6vw,88px)}
-}
-
-#square-title{font-size:clamp(38px,6.7vw,100px);text-shadow:0 2px 24px #05060885}
-@media(min-width:730px){#square-title{font-size:clamp(38px,5.7vw,87px);max-width:15ch}}
-#square-site{font-size:clamp(13px,1.08vw,16px);line-height:1.42;max-width:33ch;text-wrap:pretty;margin-top:12px;text-shadow:0 1px 2px #050608,0 2px 6px #050608,0 0 16px #050608}
-@media(max-width:729px){#square-site{max-width:34ch;margin-top:10px}}
-#about:not(.story-motion) .story-beat[data-scene=arrival]{--still:url(assets/motion/v10/arrival-1080p.jpg)}
-@media(max-width:729px) and (orientation:portrait){
- #about:not(.story-motion) .story-beat[data-scene=arrival]{--still:url(assets/motion/v10/arrival-mobile.jpg)}
-}
-/* A tall touch tablet keeps both pieces of furniture: do not crop the
-   16:9 composition to the central 40% of its frame. Other scenes and the
-   logical scroll layout continue to use their existing breakpoints. */
-@media(pointer:coarse) and (orientation:portrait) and (min-width:730px) and (max-width:1024px){
- #vdnkh{align-items:center;text-align:center}
- #square-title{font-size:clamp(42px,8vw,65px)}
- #about:not(.story-motion) .story-beat[data-scene=arrival]::before{
-   background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/v10/arrival-mobile.jpg)
- }
-}
-
-#arrival-reserve{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none;z-index:1;visibility:hidden}
-#stage[data-arrival-reserve] #arrival-reserve{visibility:visible}
-#stage[data-arrival-reserve] #stars{visibility:hidden}
-@media(min-width:730px) and (prefers-reduced-motion:reduce){
- .film-story .story-beat[data-scene=arrival]::before{
-   background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/v10/arrival-1080p.jpg)
- }
-}
-
-[data-mobile-story=portrait] #arrival-reserve{height:max(var(--phone-stage-h),var(--phone-raster-h))}

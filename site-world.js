@@ -14,25 +14,6 @@ function path(p,mobile){
  const f=norm(sub(goal,eye)),r=norm(cr(f,[0,1,0])),v=cr(r,f);
  return {eye,F:f,R:r,V:v,fov:mobile?.52:.43,progress:k};
 }
-// Keyframes from the actual Blender cameras after coordinates have been converted to glTF axes.
-// The native scroll sampler traverses them in both directions. No video decoder drives arrival.
-const cameraKeys={"desktop":[[2.75,4.55,15.9,2.569843,4.361682,14.934557,0.534219],[2.708036,4.501025,15.831583,2.529442,4.314989,14.865408,0.534219],[2.589489,4.366222,15.642428,2.415513,4.186541,14.67421,0.534219],[2.405372,4.163774,15.356681,2.238982,3.993793,14.385383,0.534219],[2.166702,3.911862,14.998487,2.010784,3.7542,14.02338,0.534219],[1.884492,3.628669,14.59199,1.741848,3.485211,13.612667,0.534219],[1.569758,3.332377,14.161334,1.443095,3.204271,13.177695,0.534219],[1.233516,3.041168,13.730668,1.125422,2.928816,12.742896,0.534219],[0.886779,2.773225,13.324132,0.799707,2.676276,12.332659,0.534226],[0.540547,2.542618,12.961094,0.476573,2.460078,11.966561,0.535828],[0.205769,2.349949,12.645266,0.165854,2.28054,11.648477,0.539748],[-0.106616,2.193066,12.377154,-0.122784,2.135301,11.378955,0.545276],[-0.38567,2.069814,12.157268,-0.379679,2.022001,11.158429,0.551685],[-0.620455,1.978041,11.986112,-0.595166,1.938282,10.987223,0.558186],[-0.800031,1.915591,11.864196,-0.759566,1.881786,10.865587,0.563918],[-0.91346,1.880313,11.792027,-0.863187,1.850155,10.793747,0.567959],[-0.95,1.87,11.77,-0.896512,1.840989,10.771853,0.569364]],"mobile":[[2.56,4.8,14.5,2.342237,4.576689,13.549889,1.768622],[2.510602,4.754134,14.436769,2.295312,4.532794,13.485634,1.768622],[2.373125,4.626956,14.261556,2.164884,4.41119,13.307574,1.768622],[2.163641,4.434095,13.996079,1.966496,4.227009,13.037827,1.768622],[1.898224,4.19118,13.66206,1.715707,3.995382,12.69855,1.768622],[1.592947,3.913842,13.281218,1.428065,3.731441,12.311916,1.768622],[1.263883,3.61771,12.875269,1.119096,3.450313,11.900069,1.768622],[0.927105,3.318412,12.465937,0.804292,3.167117,11.485107,1.768622],[0.598687,3.031578,12.074939,0.499112,2.896966,11.089056,1.768634],[0.292296,2.770063,11.720036,0.216532,2.652191,10.729901,1.771371],[0.01372,2.537627,11.406017,-0.038526,2.436009,10.412567,1.778022],[-0.232868,2.33617,11.13502,-0.2628,2.24977,10.13921,1.787306],[-0.443293,2.167593,10.909179,-0.453031,2.094825,9.911878,1.797925],[-0.61338,2.033797,10.730633,-0.605957,1.972522,9.732539,1.808544],[-0.738956,1.936681,10.601519,-0.718304,1.884211,9.603109,1.817781],[-0.815845,1.878147,10.52397,-0.786786,1.831246,9.525493,1.824222],[-0.84,1.86,10.5,-0.808221,1.814894,9.501523,1.826448]]};
-function authoredPath(p,mobile){
- const k=lim(p,0,1), auth=mobile?cameraKeys.mobile:cameraKeys.desktop, shoulder=.47;
- let eye,forward,fov;
- if(k<shoulder){
-   const t=ss(0,shoulder,k),first=auth[0],end=first.slice(0,3),start=[-9.2,15.2,24.3],a=[-7,9.5,20.2],b=[1.0,5.9,17.2];
-   eye=start.map((x,i)=>(1-t)**3*x+3*(1-t)**2*t*a[i]+3*(1-t)*t*t*b[i]+t**3*end[i]);
-   const approach=norm(sub([.12,1.3,.15],eye));
-   forward=norm(lerp(approach,norm(sub(first.slice(3,6),end)),ss(.17,.95,t)));
-   fov=mix(mobile?.65:.40,first[6]*.5,t);
- }else{
-   const i=(k-shoulder)/(1-shoulder)*(auth.length-1),a=auth[Math.floor(i)],b=auth[Math.ceil(i)],x=lerp(a,b,i-Math.floor(i));
-   eye=x.slice(0,3);forward=norm(sub(x.slice(3,6),eye));fov=x[6]*.5;
- }
- const r=norm(cr(forward,[0,1,0])),v=cr(r,forward);
- return {eye,F:forward,R:r,V:v,fov};
-}
 const layout={
  bench:{pos:[-2.23,.414,6.82],yaw:1.415,scale:1.23},
  urn:{pos:[.34,.338,7.00],yaw:-.34,scale:.32}
@@ -218,21 +199,17 @@ function build(prog,gl) {
  const skyFrag=`precision highp float;varying vec2 v;uniform vec3 cf,cr,cu;uniform vec2 lens;uniform float opacity;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float noi(vec2 x){vec2 a=floor(x),b=fract(x);b=b*b*(3.-2.*b);return mix(mix(h(a),h(a+vec2(1.,0.)),b.x),mix(h(a+vec2(0.,1.)),h(a+1.),b.x),b.y);}
-  void main(){vec3 r=normalize(cf+cr*v.x/lens.x+cu*v.y/lens.y);float y=smoothstep(-.1,.64,r.y);vec2 p=r.xz/(max(.027,r.y+.07))*1.6;float d=.51*noi(p)+.25*noi(p*2.2)+.18*noi(p*4.4);vec3 c=mix(vec3(.71,.71,.64),vec3(.25,.42,.56),y);
-  float light=pow(max(0.,dot(r,normalize(vec3(-.63,.40,.66)))),19.);c=mix(c,vec3(.91,.85,.73),smoothstep(.40,.81,d)*smoothstep(-.07,.21,r.y)*.34+light*.28);gl_FragColor=vec4(c,opacity);}`;
+  void main(){vec3 r=normalize(cf+cr*v.x/lens.x+cu*v.y/lens.y);float y=smoothstep(-.1,.64,r.y);vec2 p=r.xz/(max(.027,r.y+.07))*1.6;float d=.51*noi(p)+.25*noi(p*2.2)+.18*noi(p*4.4);vec3 c=mix(vec3(.60,.637,.649),vec3(.228,.37,.477),y);
+  float light=pow(max(0.,dot(r,normalize(vec3(-.47,.56,.67)))),16.);c=mix(c,vec3(.83,.845,.797),smoothstep(.40,.81,d)*smoothstep(-.07,.21,r.y)*.56+light*.23);gl_FragColor=vec4(c,opacity);}`;
  const spr=prog(gl,skyVert,skyFrag),sb=gl.createBuffer(),sa=gl.getAttribLocation(spr,'p');
  gl.bindBuffer(gl.ARRAY_BUFFER,sb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
  const su=Object.fromEntries(['cf','cr','cu','lens','opacity'].map(k=>[k,gl.getUniformLocation(spr,k)]));
  const tv=gl.createTexture();let loaded=false,screenPending=false; gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,tv);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.activeTexture(gl.TEXTURE0);function loadScreen(done){if(screenPending)return;screenPending=true;const im=new Image();im.onload=()=>{gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,tv);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);loaded=true;gl.activeTexture(gl.TEXTURE0);if(done)done();};im.src="assets/pavilion-screen.jpg";}
- function drawSky(cam,alpha){
+ function draw(cam,alpha){
    if(alpha<.005)return;
    gl.useProgram(spr);gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.uniform3fv(su.cf,cam.F);
    gl.uniform3fv(su.cr,cam.R);gl.uniform3fv(su.cu,cam.V);gl.uniform2f(su.lens,cam.sx,cam.sy);gl.uniform1f(su.opacity,alpha);
    gl.bindBuffer(gl.ARRAY_BUFFER,sb);gl.enableVertexAttribArray(sa); gl.vertexAttribPointer(sa,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(sa);
- }
- function draw(cam,alpha){
-   if(alpha<.005)return;
-   drawSky(cam,alpha);
    gl.useProgram(pr);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);
    gl.uniformMatrix4fv(u.v,false,cam.mat);gl.uniform3fv(u.eye,cam.eye);gl.uniform1f(u.alpha,alpha);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,tv);gl.uniform1i(u.screenArt,4);gl.uniform1f(u.screenReady,loaded?1:0);gl.activeTexture(gl.TEXTURE0);
    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(attrs.p);gl.vertexAttribPointer(attrs.p,3,gl.FLOAT,false,28,0);
@@ -240,7 +217,7 @@ function build(prog,gl) {
    gl.enableVertexAttribArray(attrs.m);gl.vertexAttribPointer(attrs.m,1,gl.FLOAT,false,28,24);
    gl.drawArrays(gl.TRIANGLES,0,mesh.length/7); for(const n of Object.values(attrs))gl.disableVertexAttribArray(n);
  }
- return {draw,drawSky,loadScreen,triangles:mesh.length/21};
+ return {draw,loadScreen,triangles:mesh.length/21};
 }
-self.SiteWorld={build,path,authoredPath,layout};
+self.SiteWorld={build,path,layout};
 }());

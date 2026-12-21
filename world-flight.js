@@ -23,40 +23,22 @@
     return sum(xsc(a,Math.sin((1-t)*a0)/s0),xsc(b,Math.sin(t*a0)/s0));
   }
   const anchor=P=>[
-    [0,130,.0,0,.0,0],[.45,130,.0,0,.0,0],[.55,50,.08,-.255,-.38,0],[.68,12.95,.72,-.03,.024,-.015],[.79,1.17,.93,.005,.076,-.033],
-    [.88,.22,1,0,.12,-.016],[.94,.075,1,0,.14,-.004],[1,.024,1,0,0,0]
+    [0,130,.0,0,.0,0],[.45,130,.0,0,.0,0],[.55,50,.08,-.255,-.38,0],[.68,12.95,.72,-.03,.024,-.015],[.79,1.17,.93,.045,-1.23,-.16],
+    [.88,.22,1,.005,.12,-.09],[.94,.075,1,0,.045,-.04],[1,.024,1,0,0,0]
   ];
-  const legacyAnchor=()=>anchor().map((k,i)=>{
-    if(i===4)return [.79,1.17,.93,.045,-1.23,-.16];
-    if(i===5)return [.88,.22,1,.005,.12,-.09];
-    if(i===6)return [.94,.075,1,0,.045,-.04];
-    return k;
-  });
   function curve(q,key,log=false){
-    // Retain the original orbital look until the actual descent begins.
-    // The old post-.68 pitch key points above the horizon and then reverses:
-    // keep the new low-turn approach beyond that point without borrowing its
-    // interpolation tangent for the established Earth shot.
-    const c=q<=.68?legacyAnchor():anchor();
+    const c=anchor();
     let j=0;while(j<c.length-2&&q>c[j+1][0])j++;
     const a=c[j],b=c[j+1],m=c[Math.max(0,j-1)],n=c[Math.min(c.length-1,j+2)],x=p2((q-a[0])/(b[0]-a[0])),l=b[0]-a[0];
     const y=k=>log?Math.log(k[key]):k[key];
     const slope=(l,m,r)=>{if(l===m||m===r)return 0;const a=(y(m)-y(l))/(m[0]-l[0]),b=(y(r)-y(m))/(r[0]-m[0]);return a*b>0?2*a*b/(a+b):0;};
-    let ma=slope(m,a,b);
-    if(a[0]===.68&&q>.68&&key>=3){
-      const old=legacyAnchor(),natural=slope(old[2],old[3],old[4]),limit=3*Math.abs((y(b)-y(a))/l);
-      ma=Math.sign(natural)===Math.sign(y(b)-y(a))?Math.sign(natural)*Math.min(limit,Math.abs(natural)):0;
-    }
-    const out=(2*x*x*x-3*x*x+1)*y(a)+(x*x*x-2*x*x+x)*l*ma+(-2*x*x*x+3*x*x)*y(b)+(x*x*x-x*x)*l*slope(a,b,n);
+    const out=(2*x*x*x-3*x*x+1)*y(a)+(x*x*x-2*x*x+x)*l*slope(m,a,b)+(-2*x*x*x+3*x*x)*y(b)+(x*x*x-x*x)*l*slope(a,b,n);
     return log?Math.exp(out):out;
   }
   function path(p,cam,mobile){
     const base=unit(sub(cam.eye,G)), geoNorth=toWorld(90,0), focus=toWorld(53.3,18.3), square=toWorld(55.834323,37.622986);
     const radial=spherical(spherical(base,focus,s(.50,.69,p)),square,s(.681,.902,p));
-    // Holding slightly higher on the low-turn branch keeps recognizable
-    // terrain in the frame, instead of magnifying one patch before the cloud.
-    const altitudeBlend=s(.68,.786,p)*(1-s(.836,.883,p));
-    const alt=curve(p,1,true)*(1+.83*altitudeBlend);
+    const alt=curve(p,1,true);
     const eye=sum(G,xsc(radial,R+alt));
     const center=xsc(radial,-1);
     const right0=unit(cross(center,geoNorth));
@@ -71,36 +53,11 @@
   function makeCloud(gl){
     const frag=`
       precision highp float; varying vec2 v;
-      uniform vec3 ro,cf,cr,cu;uniform vec2 lens;uniform float flight, launch,opacity,mantle,wind,raster;
+      uniform vec3 ro,cf,cr,cu;uniform vec2 lens;uniform float flight, launch,opacity;
       float rnd(vec2 x){vec3 p=fract(vec3(x.xyx)*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
       float nois(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(rnd(i),rnd(i+vec2(1.,0.)),f.x),mix(rnd(i+vec2(0.,1.)),rnd(i+vec2(1.,1.)),f.x),f.y);}
       float fbm(vec2 x){mat2 t=mat2(.8,.6,-.6,.8);return .53*nois(x)+.24*nois(t*x*2.08)+.12*nois(x*4.25)+.07*nois(t*x*8.46)+.035*nois(x*17.71);}
       float form(vec2 p){vec2 j=vec2(nois(p*.23+10.),nois(p*.22-7.));return fbm(p+3.*j);}
-      float rand3(vec3 p){
-        p=fract(p*vec3(.1031,.11369,.13787));p+=dot(p,p.yzx+19.19);
-        return fract((p.x+p.y)*p.z);
-      }
-      float noise3(vec3 p){
-        vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-        vec4 a=vec4(rand3(i),rand3(i+vec3(1.,0.,0.)),rand3(i+vec3(0.,1.,0.)),rand3(i+vec3(1.,1.,0.)));
-        vec4 b=vec4(rand3(i+vec3(0.,0.,1.)),rand3(i+vec3(1.,0.,1.)),rand3(i+vec3(0.,1.,1.)),rand3(i+vec3(1.,1.,1.)));
-        vec4 k=mix(a,b,f.z);return mix(mix(k.x,k.y,f.x),mix(k.z,k.w,f.x),f.y);
-      }
-      vec3 scatter(vec3 d,vec3 p,float depth){
-        vec3 plume=vec3(.7*wind,3.8*flight,wind*.45+flight*10.0)+vec3(p.x*.40,0.,p.z*.34);
-        float integrated=0.,shadow=0.;
-        for(int i=0;i<4;i++){
-          if(i>=2&&raster<.8)break;
-          vec3 q=plume+d*(1.9+float(i)*.67);
-          float broad=noise3(q*.95),detail=raster<.8?broad:noise3(q*2.35);
-          float qd=smoothstep(.22,.83,.76*broad+.24*detail);
-          shadow+=qd*(.112+float(i)*.028);
-          integrated+=(1.-integrated)*qd*(.32+.25*depth);
-        }
-        float sunlight=smoothstep(-.4,.8,d.y*.64-d.x*.29);
-        vec3 lit=mix(vec3(.47,.53,.60),vec3(.84,.86,.86),clamp(.24+sunlight*.37+shadow*.51,0.,1.));
-        return mix(lit,vec3(.81,.825,.81),integrated*.22);
-      }
       vec4 deck(vec3 r,float h,float scale,float seed,float cutoff,vec3 lit){
         if(r.y>=-.008)return vec4(0.);float t=(h-ro.y)/r.y; if(t<=0.||t>135.)return vec4(0.);
         vec2 p=(ro.xz+r.xz*t)*scale+vec2(seed,seed*.758);
@@ -132,22 +89,17 @@
         float cA=1.-(1.-a.a*.88)*(1.-b.a*.88)*(1.-c.a);
         float m=max(cA*mix(.97,.76,smoothstep(.45,1.,flight)),thick);
         lit=mix(lit,vec3(.63,.70,.78),thick*.33);
-        float hole=(1.-smoothstep(.15,.83,length(vec2(v.x*.77,(v.y+.16)*1.12))+.17*form(pr.xz+v*3.2)))*smoothstep(.62,.87,flight);
-        float w=mantle*mantle;
-        vec3 vapour=lit; if(mantle>.035)vapour=scatter(d,pr,mantle);
-        float a0=(m*mix(.86,1.,cover))*opacity*(1.-hole*.94);
-        // Accumulated scattering; full occlusion uses the same ray field between coordinate scales.
-        gl_FragColor=vec4(mix(lit,vapour,w),a0+(1.-a0)*w);
+        float hole=(1.-smoothstep(.15,.83,length(vec2(v.x*.77,(v.y+.16)*1.12))+.17*form(pr.xz+v*3.2)))*smoothstep(.62,.87,flight);gl_FragColor=vec4(lit,(m*mix(.86,1.,cover))*opacity*(1.-hole*.94));
       }`.replace('h-ro.y','h-pr.y').replace('vec4 deck(vec3 r,','vec4 deck(vec3 pr,vec3 r,').replace('ro.xz+r.xz*t','pr.xz+r.xz*t').replaceAll('deck(local,','deck(pr,local,').replace('smoothstep(134.,38.,t)','(1.-smoothstep(38.,134.,t))');
     const vs='attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}';
     const prog=program(gl,vs,frag),b=gl.createBuffer(),a=gl.getAttribLocation(prog,'p');
     gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-    const u=Object.fromEntries(['ro','cf','cr','cu','lens','flight','launch','opacity','mantle','wind','raster'].map(k=>[k,gl.getUniformLocation(prog,k)]));
-    function draw(cam,f,l,o,depth=0,breeze=0){
+    const u=Object.fromEntries(['ro','cf','cr','cu','lens','flight','launch','opacity'].map(k=>[k,gl.getUniformLocation(prog,k)]));
+    function draw(cam,f,l,o){
       if(o<.004)return;
       gl.useProgram(prog); gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);
       gl.uniform3fv(u.ro,cam.eye);gl.uniform3fv(u.cf,cam.F);gl.uniform3fv(u.cr,cam.R);gl.uniform3fv(u.cu,cam.V);
-      gl.uniform2f(u.lens,cam.sx,cam.sy);gl.uniform1f(u.flight,f);gl.uniform1f(u.launch,l);gl.uniform1f(u.opacity,o);gl.uniform1f(u.mantle,depth);gl.uniform1f(u.wind,breeze);gl.uniform1f(u.raster,window.EightPortrait?.active?.60:1);
+      gl.uniform2f(u.lens,cam.sx,cam.sy);gl.uniform1f(u.flight,f);gl.uniform1f(u.launch,l);gl.uniform1f(u.opacity,o);
       gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
       gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);
     }
@@ -201,46 +153,27 @@
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
       let ready=null;
-      function load(source,alternate){return ready||(ready=new Promise(resolve=>{
+      function load(source){return ready||(ready=new Promise(resolve=>{
         if(!source){resolve(false);return;}
-        let fullReady=false,sourceFailed=false,reserveStarted=false,reserveFailed=false,timer=0;
-        function upload(image){
-          if(gl.isContextLost())return;
-          gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);
-          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+        const image=new Image();
+        image.addEventListener('load',()=>{
+          gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
           gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
           if((image.width&(image.width-1))===0&&(image.height&(image.height-1))===0){
             gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,isRegional?gl.CLAMP_TO_EDGE:gl.REPEAT);
             if(gradients||isRegional){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);}
-          }else{
-            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
           }
-          gl.activeTexture(gl.TEXTURE0);changed();resolve(true);
-        }
-        function reserve(){
-          if(fullReady||reserveStarted)return;
-          reserveStarted=true;
-          const url=alternate?.();
-          if(!url){reserveFailed=true;if(sourceFailed)resolve(false);return;}
-          const im=new Image();
-          im.onload=()=>{if(!fullReady)upload(im);};
-          im.onerror=()=>{reserveFailed=true;if(sourceFailed)resolve(false);};im.src=url;
-        }
-        const image=new Image();
-        image.onload=()=>{fullReady=true;clearTimeout(timer);upload(image);};
-        image.onerror=()=>{sourceFailed=true;clearTimeout(timer);reserve();if(reserveFailed)resolve(false);};
-        if(alternate)timer=setTimeout(reserve,1250);
-        image.src=source;
+          gl.activeTexture(gl.TEXTURE0);changed(true);resolve(true);
+        },{once:true});
+        image.addEventListener('error',()=>resolve(false),{once:true});image.src=source;
       }));}
       return {texture,load};
     }
     const tex=makeTexture(0,[19,30,51,255]), clouds=makeTexture(1,[0,0,0,255]), reg=makeTexture(2,[0,0,0,255],true), near=makeTexture(3,[0,0,0,255],true);
     let regionOK=false,nearOK=false;
-    const reserve=key=>()=>self.OrbitEarthReserve?.texture(key);
-    const load=(map,cloud)=>Promise.all([tex.load(map,reserve('world')).then(ok=>{changed(ok);return ok;}),clouds.load(cloud,reserve('clouds')).then(ok=>{if(ok)changed();return ok;})]).then(a=>a[0]);
-    const loadRegion=(what)=>what==='near'?near.load('assets/moscow-bmng.jpg',reserve('near')).then(ok=>{nearOK=ok;if(ok)changed();return ok}):reg.load('assets/europe-wide.jpg',reserve('regional')).then(ok=>{regionOK=ok;if(ok)changed();return ok});
+    const load=(map,cloud)=>Promise.all([tex.load(map),clouds.load(cloud)]).then(a=>a[0]);
+    const loadRegion=(what)=>what==='near'?near.load('assets/moscow-bmng.jpg').then(ok=>{nearOK=ok;changed(ok);return ok}):reg.load('assets/europe-wide.jpg').then(ok=>{regionOK=ok;changed(ok);return ok});
     function draw(cam,alpha=1,cloudShift=0){
       gl.useProgram(p);gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);
       gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex.texture);

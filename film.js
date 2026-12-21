@@ -29,99 +29,19 @@ function dragQ(q,dx,dy,k=.0068){return qn(qm(q,qa([dy,-dx,0],Math.hypot(dx,dy)*k
 let width=0,height=0,dpr=1,mobile=true,range=1,raf=0,mode='',selected=null,orient=QIDENT.slice(),scale=1,rendered=false,lastTrigger=null,skyStamp=null,launch=false,started=0,phase=0,worldPose=null,visible=true,dirtyModels=false,prepPhoto=false,startedStars=false,nearPhoto=false,endFocus=0;
 const meshSources=new Map(), requested=new Map(), shots=new Map();
 const mounts = Object.fromEntries(ids.map(id=>[id,$(id)]));
-const hasAuthoredDesign=stage.hasAttribute('data-pavilion-glb');
-let legacyGroundAlpha=0,landMantle=0,landProgress=0,stageMeshLocked=false,authoredSite=false,wind=0;
-let arrivalMedium='',arrivalWaitAt=0,arrivalVideoMode='',arrivalSources=[],arrivalWanted=0,arrivalFresh=false,arrivalPainted=false;
-const arrivalFlight=$('arrival-flight'),arrivalReserve=$('arrival-reserve'),isRender=Boolean(test&&params.has('render3d'));
-let arrivalReserveReady=false,arrivalReserveMode='',arrivalReserveFull=false,arrivalReserveRequest=false,arrivalPromoteAt=0;
-function prewarmArrivalReserve(){
-  const mode=arrivalProfile();
-  if(!arrivalReserve||!mode)return;
-  if(arrivalReserveMode!==mode){
-    arrivalReserveMode=mode;arrivalReserveReady=false;arrivalReserveFull=false;arrivalReserveRequest=false;
-    let tiny='';
-    try{tiny=JSON.parse($('v9-arrival-reserve')?.textContent||'{}')[mode]}catch{}
-    arrivalReserve.onload=()=>{if(mode===arrivalReserveMode){arrivalReserveReady=Boolean(arrivalReserve.naturalWidth);schedule();}};
-    // The exact small opening frame survives a blocked external JPEG, and
-    // mobile need not download a second image while the proper video loads.
-    if(tiny)arrivalReserve.src=tiny;
-  }
-  if(arrivalReserveRequest||mode==='portrait'&&arrivalMedium!=='geometry')return;
-  arrivalReserveRequest=true;
-  const full=new Image();full.decoding='async';
-  full.onload=()=>{
-    if(!full.naturalWidth)return;
-    const take=()=>{
-      if(mode!==arrivalReserveMode)return;
-      arrivalReserve.src=full.src;arrivalReserveFull=true;schedule();
-    };
-    if(full.decode)full.decode().then(take,take);else take();
-  };
-  full.src=mode==='portrait'?arrivalReserve.dataset.phoneSrc:arrivalReserve.dataset.src;
+const arrivalLayer=document.getElementById('landing-match');
+let arrivalPicture=null,arrivalPictureFailed=false,arrivalPictureMode='',legacyGroundAlpha=0;
+function prepareArrival(){
+  const mode=portraitActive?'portrait':mobile?'landscape-small':'desktop';
+  if(arrivalPictureMode===mode)return;
+  arrivalPictureMode=mode;arrivalPictureFailed=false;
+  const image=new Image();image.alt='';image.decoding='async';
+  arrivalPicture=image;
+  arrivalLayer.replaceChildren(image);
+  image.addEventListener('load',schedule,{once:true});
+  image.addEventListener('error',()=>{if(arrivalPicture===image){arrivalPictureFailed=true;schedule()}},{once:true});
+  image.src=mode==='portrait'?'assets/motion/arrival-first-mobile-v6.jpg':'assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg';
 }
-const touchArrival=matchMedia('(pointer:coarse)');
-const tabletArrival=matchMedia('(pointer:coarse) and (orientation:portrait) and (min-width:730px) and (max-width:1024px)');
-function arrivalProfile(){
-  if(!arrivalFlight||isRender||test&&params.has('live3d'))return '';
-  if(portraitActive||tabletArrival.matches)return arrivalFlight.dataset.src?'portrait':'';
-  return arrivalFlight.dataset.wideSrc?'wide':'';
-}
-const useArrivalMovie=()=>Boolean(arrivalProfile());
-function selectArrivalSource(){
-  const next=arrivalSources.shift();
-  if(!next)return false;
-  arrivalFresh=false;
-  arrivalFlight.src=next;arrivalFlight.load();return true;
-}
-if(arrivalFlight){
-  arrivalFlight.defaultMuted=arrivalFlight.muted=true;arrivalFlight.playsInline=true;
-  arrivalFlight.setAttribute('webkit-playsinline','');
-  arrivalFlight.addEventListener('loadedmetadata',()=>{
-    try{if(arrivalFlight.readyState<2)arrivalFlight.currentTime=.002;}catch{}
-  });
-  const ready=()=>{if(arrivalFlight.readyState>=2){arrivalFresh=true;schedule();}};
-  arrivalFlight.addEventListener('loadeddata',ready);arrivalFlight.addEventListener('canplay',ready);
-  arrivalFlight.addEventListener('seeked',()=>{
-    ready();
-    if(arrivalMedium==='movie'){paintArrivalSample();schedule();}
-  });
-  arrivalFlight.addEventListener('error',()=>{
-    arrivalFresh=false;
-    if(selectArrivalSource()){
-      if(arrivalMedium==='movie'){arrivalMedium='';arrivalPainted=false;}
-      schedule();return;
-    }
-    prewarmArrivalReserve();
-    if(arrivalMedium==='movie'){arrivalMedium='geometry';arrivalPainted=false;stage.removeAttribute('data-arrival-movie');}
-    schedule();
-  });
-}
-function landingMovie(){
-  const mode=arrivalProfile();
-  if(!mode||arrivalVideoMode===mode)return;
-  arrivalVideoMode=mode;arrivalFresh=false;arrivalPainted=false;arrivalMedium='';arrivalWaitAt=0;
-  arrivalFlight.preload='auto';
-  const file=arrivalFlight.dataset;
-  if(mode==='portrait')arrivalSources=[file.src];
-  else {
-    const top=(!touchArrival.matches&&innerWidth>=1100&&(window.Motion60?.profile()||'1080p')==='2160p')?file.wideUltra:'';
-    arrivalSources=[top,file.wideSrc].filter(Boolean);
-  }
-  selectArrivalSource();
-}
-function paintArrivalSample(){
-  if(!arrivalFresh||arrivalFlight.seeking||!Number.isFinite(arrivalFlight.duration))return;
-  const time=clamp(arrivalWanted,0,Math.max(0,arrivalFlight.duration-.033));
-  if(Math.abs(time-arrivalFlight.currentTime)>.034){
-    // Coalesce to the latest wanted frame. No concurrent queue of seeks,
-    // autoplay, rewind at a caption change, or intercepted touch scrolling.
-    if(!arrivalPainted)arrivalPainted=true;
-    try{arrivalFlight.currentTime=time;}catch{}
-  }else arrivalPainted=true;
-}
-function liveLanding(){return !pref.matches&&(useArrivalMovie()||Boolean(engine?.siteTris));}
-window.EightLanding={get active(){return liveLanding()},get portrait(){return arrivalProfile()==='portrait'}};
-
 let routeAnchor=0;
 const y0=()=>routeAnchor;
 function prog(gl,vs,fs){
@@ -133,18 +53,11 @@ function prog(gl,vs,fs){
 function makeGL(){
   if(forceStill)return null;
   try{
-    const revision=++contextRevision;
     const gl=flight.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:'low-power'});
     if(!gl)return null;
-    const earth=self.OrbitEarth.makeEarth(gl,ok=>{
-      if(revision!==contextRevision)return;
-      if(typeof ok==='boolean'){gpuOrbitReady=ok;stage.dataset.earth=ok?'ready':'fallback';}
-      schedule();
-    });
+    const earth=self.OrbitEarth.makeEarth(gl,ok=>{stage.dataset.earth=ok?'ready':'fallback';schedule()});
     const clouds=self.OrbitEarth.makeCloud(gl);
-    let site=null,authored=null;
-    try{site=self.SiteWorld.build(prog,gl);authored=self.V8Square?.build(prog,gl);}catch(e){console.warn('Резервная геометрия площадки',e);}
-    const flightTiles={};
+    let site=null;try{site=self.SiteWorld.build(prog,gl);}catch(e){console.warn("Статический вид площадки",e);}const flightTiles={};
     const loadRegion=k=>flightTiles[k]||(flightTiles[k]=earth.loadRegion(k));
     let earthP=null;
     const loadEarth=()=>earthP||(earthP=earth.load('assets/earth-world.png','assets/earth-clouds-source.jpg'));
@@ -188,74 +101,20 @@ function makeGL(){
       gl.enableVertexAttribArray(a.m);gl.vertexAttribPointer(a.m,1,gl.BYTE,false,10,9);
       gl.drawArrays(gl.TRIANGLES,0,o.n);
     }
-    let sheet=null;
-    function mobileCloud(cam,fl,t,alpha,mantle){
-      // These low-frequency wisps do not require a multi-noise fragment
-      // evaluation at every physical pixel. Upsample the premultiplied sheet.
-      const W=flight.width,H=flight.height,w=Math.max(1,Math.ceil(W*.58)),h=Math.max(1,Math.ceil(H*.58));
-      if(!sheet){
-        const sp=prog(gl,'attribute vec2 xy;varying vec2 uv;void main(){uv=xy*.5+.5;gl_Position=vec4(xy,0.,1.);}',
-          'precision mediump float;varying vec2 uv;uniform sampler2D plate;void main(){gl_FragColor=texture2D(plate,uv);}');
-        const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
-        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        sheet={sp,b,xy:gl.getAttribLocation(sp,'xy'),uni:gl.getUniformLocation(sp,'plate'),tex:gl.createTexture(),fb:gl.createFramebuffer(),w:0,h:0,ok:false};
-        gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,sheet.tex);
-        for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
-      }
-      gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,sheet.tex);
-      gl.bindFramebuffer(gl.FRAMEBUFFER,sheet.fb);
-      if(sheet.w!==w||sheet.h!==h){
-        sheet.w=w;sheet.h=h;gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,sheet.tex,0);
-        sheet.ok=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
-      }
-      gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
-      if(!sheet.ok){gl.bindFramebuffer(gl.FRAMEBUFFER,null);clouds.draw(cam,fl,t,alpha,mantle,wind);return;}
-      gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);clouds.draw(cam,fl,t,alpha,mantle,wind);
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);
-      gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.useProgram(sheet.sp);
-      gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,sheet.tex);gl.uniform1i(sheet.uni,4);
-      gl.bindBuffer(gl.ARRAY_BUFFER,sheet.b);gl.enableVertexAttribArray(sheet.xy);gl.vertexAttribPointer(sheet.xy,2,gl.FLOAT,false,0,0);
-      gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-      gl.disableVertexAttribArray(sheet.xy);gl.activeTexture(gl.TEXTURE0);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);
-    }
-    const cloudRaster=()=>sheet?.ok?[sheet.w,sheet.h,flight.width,flight.height]:null;
-    const cloudPass=(cam,fl,t,alpha,mantle=0)=>{
-      cleanAttribs();if(alpha>.003){if(portraitActive&&t<0)mobileCloud(cam,fl,t,alpha,mantle);else clouds.draw(cam,fl,t,alpha,mantle,wind);}
-    };
-    const ground=(cam,alpha,hero)=>{
-      if(!site)return;cleanAttribs();
-      if(hero&&authored?.ready){site.drawSky(cam,1);authored.draw(cam);return;}
-      site.draw(cam,alpha);
+    const cloudPass=(cam,fl,t,alpha)=>{cleanAttribs(); if(alpha>.003)clouds.draw(cam,fl,t,alpha);};
+    const ground=(cam,alpha)=>{
+      if(!site)return;cleanAttribs();site.draw(cam,alpha);
       for(const id of ids){const data=self.SiteWorld.layout[id];const key=models.has(id+'-high')?id+'-high':id+'-low';if(models.has(key))render(key,cam,data.pos,qa([0,1,0],data.yaw),data.scale,alpha);}
       cleanAttribs();
     };
-    return {begin,render,register,loadEarth,loadRegion,regionState:earth.regionState,models,ground,cloudPass,cloudRaster,
-      capture:cam=>{begin(cam,0);ground(cam,1,true);return flight.toDataURL('image/jpeg',.94);},
-      loadAuthored:()=>authored?.load(portraitActive&&!isRender&&stage.hasAttribute('data-pavilion-lod')?'assets/motion/v8/pavilion-mobile.glb':'assets/motion/v8/pavilion.glb',schedule),
-      get authored(){return Boolean(authored?.ready)},get authoredTriangles(){return authored?.triangles||0;},loadScreen:()=>site?.loadScreen(schedule),siteTris:site?.triangles||0};
+    return {begin,render,register,loadEarth,loadRegion,regionState:earth.regionState,models,ground,cloudPass,loadScreen:()=>site?.loadScreen(schedule),siteTris:site?.triangles||0};
   }catch(e){console.warn('Режим без WebGL',e);return null;}
 }
-let orbitReserve=null,orbitRecovering=false,gpuOrbitReady=false,contextRevision=0;
 let engine=document.documentElement.classList.contains('motion-intro')?null:makeGL();
 window.addEventListener('motion:intro-prime',()=>{if(!engine&&!forceStill){engine=makeGL();restore();}},{once:true});
-function showOrbitRecovery(on){
-  orbitRecovering=on;stage.toggleAttribute('data-orbit-recovering',on);
-}
-function restore(recovered=false){
-  gpuOrbitReady=false;delete stage.dataset.earth;
-  showOrbitRecovery(Boolean(recovered&&engine&&phase>.47&&phase<.881));
-  stage.dataset.engine=engine?'webgl':'none';
-  dispatchEvent(new Event('motion:live-landing'));stage.dataset.models=engine?'live':'still';
-  if(engine){
-    for(const [k,v] of meshSources)engine.register(k,v);
-    if(phase>.35)engine.loadEarth();
-  }
-  rendered=false;schedule();
-}
-flight.addEventListener('webglcontextlost',e=>{e.preventDefault();contextRevision++;engine=null;restore();});
-flight.addEventListener('webglcontextrestored',()=>{engine=makeGL();restore(true);});
+function restore(){stage.dataset.engine=engine?'webgl':'none';stage.dataset.models=engine?'live':'still'; if(engine){for(const [k,v] of meshSources)engine.register(k,v);if(phase>.35)engine.loadEarth()} rendered=false;schedule();}
+flight.addEventListener('webglcontextlost',e=>{e.preventDefault();engine=null;restore()});
+flight.addEventListener('webglcontextrestored',()=>{engine=makeGL();restore()});
 function loadMesh(key){
   if(!engine)return Promise.resolve(false);
   if(!requested.has(key)){
@@ -277,38 +136,13 @@ function prepare(p){
   if(p>.065||pref.matches)loadMesh('bench-low');
   if(p>.115&&p<.51&&selected)shot('urn');
   if(p>.23&&p<.51&&selected)shot('bench');
-  if(p>.29){
-    if(engine)engine.loadEarth();
-    else (orbitReserve||(orbitReserve=self.OrbitEarthReserve?.make($('fallback'),schedule)))?.prime();
-  }
+  if(p>.29)engine?.loadEarth();
   if(p>.41)engine?.loadRegion('regional');
   if(p>.63)engine?.loadRegion('near');
-  if(p>.07&&!pref.matches)landingMovie();
-  if(p>.38&&!arrivalFresh)prewarmArrivalReserve();
-  // Do not race a video download with GLB decompression on a phone. A
-  // registered image is already in the document for normal cold starts.
-  const movieSet=useArrivalMovie();
-  const needsGeometry=!movieSet||arrivalMedium==='geometry'&&!arrivalReserveReady;
-  if(hasAuthoredDesign&&needsGeometry&&p>(movieSet?.60:.10))engine?.loadAuthored();
-  if(p>.74&&needsGeometry&&!engine?.authored)engine?.loadScreen();
-  if(p>.6&&!liveLanding()){
-    // Reduced motion gets the same real site, not the old generic square.
-    const picture=portraitActive||tabletArrival.matches?arrivalReserve.dataset.phoneSrc:arrivalReserve.dataset.src;
-    if(picture&&prepPhoto!==picture){
-      prepPhoto=picture;nearPhoto=false;const im=new Image();
-      function ready(){
-        if(prepPhoto===picture&&im.naturalWidth){
-          nearPhoto=true;$('archive').style.backgroundImage='url("'+im.src+'")';schedule();
-        }
-      }
-      im.onload=ready;
-      im.onerror=()=>{
-        im.onerror=null;
-        const mode=portraitActive||tabletArrival.matches?'portrait':'wide';
-        try{im.src=JSON.parse($('v9-arrival-reserve').textContent)[mode]||'';}catch{}
-      };
-      im.src=picture;
-    }
+  if(p>.79&&(pref.matches||arrivalPictureFailed&&!portraitActive))engine?.loadScreen();
+  if(p>.6&&!prepPhoto){
+    prepPhoto=true;const im=new Image();im.src='assets/vdnkh.jpg';
+    im.decode().then(()=>{nearPhoto=true;$('archive').style.backgroundImage='url("assets/vdnkh.jpg")';schedule()}).catch(()=>{});
   }
 }
 function camera(q,distance,target){
@@ -393,10 +227,6 @@ function refreshPhoneWindow(){
 let portraitWidth=-1,portraitOrientation='',portraitActive=false,portraitVersion=0;
 function stabilizePortrait(force=false){
   const root=document.documentElement;
-  // Some embedded desktop-style phone shells reserve an opaque scrollbar rail.
-  // Change only a measured classic gutter; true overlay indicators stay native.
-  if(innerWidth<=729&&innerWidth-root.clientWidth>3)root.dataset.phoneGutter='classic';
-  else if(innerWidth>729)delete root.dataset.phoneGutter;
   const w=root.clientWidth;
   const physical=typeof window.orientation==='number'?window.orientation:null;
   const axis=physical===null?String(screen.orientation?.type||''):String(physical);
@@ -432,13 +262,13 @@ function rescale(forcePortrait=false){
   width=stage.clientWidth;height=stage.clientHeight;mobile=mobileQ.matches;
   // Desktop keeps its finished landing pinned under the next viewport. Do not
   // count that extra viewport as flight: the original camera timing is unchanged.
-  const stickyTail=!pref.matches?(portraitActive||!mobile?2*height:height):0;
+  const stickyTail=(!mobile||portraitActive)&&!pref.matches?height:0;
   range=Math.max(1,route.scrollHeight-height-stickyTail);
   routeAnchor=route.getBoundingClientRect().top+scrollY;
   const maxDpr=mobile?1.55:1.65;
   dpr=Math.max(.65,Math.min(Math.max(1.2,devicePixelRatio||1),maxDpr,Math.sqrt((mobile?1750000:3100000)/(Math.max(1,width*height)))));
   if(portraitActive&&formerWidth===width&&formerHeight===height&&formerDpr===dpr){schedule();return;}
-  for(const canvas of [sc,flight]){const k=canvas===flight&&mobileRasterReduced&&portraitActive?.63:1;canvas.width=Math.round(width*dpr*k);canvas.height=Math.round(height*dpr*k);}
+  for(const canvas of [sc,flight]){canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);}
   skyStamp=null;schedule();
 }
 function show(id,on){const x=$(id);if(x.hidden===on)x.hidden=!on;}
@@ -451,44 +281,24 @@ function label(id,x,y,w,h,has){
   n.dataset.missing=String(!has);
 }
 let floatCheck=null, cloudCycle=0,previousCloud=0,stageNotified=false,camMemo=null;
-let visualP=null,visualTime=0,mobileRasterReduced=false;
-function fitRaster(low){
-  if(!portraitActive)low=false;
-  if(mobileRasterReduced===low)return;
-  mobileRasterReduced=low;
-  const scale=low?.63:1;
-  flight.width=Math.round(width*dpr*scale);flight.height=Math.round(height*dpr*scale);
-}
-// Input stays entirely native. Sample only the visual camera with a short
-// time-based filter. Never accumulate a virtual scrollbar or delay anchor jumps.
-function cameraSample(raw,now){
-  const dt=now-visualTime;visualTime=now;
-  if(!portraitActive||pref.matches||selected||launch||document.hidden||visualP===null||dt>200||
-     raw<.11||raw>1.18||Math.abs(raw-visualP)>.12){visualP=raw;return raw;}
-  const dx=raw-visualP;
-  if(Math.abs(dx)*range<(raw>.856?1.35:.30)){visualP=raw;return raw;}
-  // Cap lag to 46 CSS px even when the OS hands us a high-velocity fling.
-  const k=-Math.expm1(-clamp(dt,4,80)/48);
-  visualP=raw-clamp(dx*(1-k),-46/range,46/range);schedule();return visualP;
-}
 let skyMemo=null;
 const viewTelemetry=[];
 function makeCameras(p){
   if(camMemo?.p===p&&camMemo.w===width&&camMemo.h===height&&camMemo.mobile===mobile)return camMemo;
   const base=camera(QIDENT,4.7,[0,0,0]);
   const c0=self.OrbitEarth.path(p,base,mobile);
-  const fov=.38+.12*soft(.680,.782,p)*(1-soft(.826,.881,p));
-  const cam=pose(c0.eye,c0.F,c0.R,c0.V,.006,350,fov);
+  const cam=pose(c0.eye,c0.F,c0.R,c0.V,.006,350,.38);
   return camMemo={p,w:width,h:height,mobile,base,cam,site:null};
 }
 function draw(now){
   raf=0;if(!width||!height)return;
-  const raw=(scrollY-y0())/range, live=liveLanding();
-  phase=clamp(raw);prepare(phase);
+  phase=clamp((scrollY-y0())/range);
+  prepare(phase);
   const reduce=pref.matches;
   if(launch&&(!started||now-started>2950))stopLaunch();
   const t=launch?clamp((now-started)/2950):-1;
-  const visual=cameraSample(clamp(raw,0,1.18),now),p=clamp(visual);
+  const p=phase;
+  if(p>.62&&!reduce)prepareArrival();
   const kind=p<.13?'title':p<.50?'objects':p<.955?'flight':'square';
   mode=kind;if(stage.dataset.phase!==kind)stage.dataset.phase=kind;
   if(selected&&kind!=='objects')closeDetail(false);
@@ -497,112 +307,53 @@ function draw(now){
   show('explore',!launch&&p<.124);
   show('objects',!launch&&!selected&&p>.12&&p<.505);
   show('focus',Boolean(selected&&!launch));
-  const earlyTitle=live?(1-step(.982,1.0,raw)):1;
+  show('vdnkh',p>.954&&(Boolean(arrivalPicture?.naturalWidth)||Boolean(engine?.siteTris)||nearPhoto));
 
   fade('hero',1-step(.076,.147,p));
   fade('explore',1-step(.075,.118,p));
-  fade('vdnkh',earlyTitle*step(.948,.966,p));
-
-  // The regional and square frames use unrelated units. Exchange them once,
-  // at optical depth where the foreground volume completely occludes both.
-  // Progress never depends on direction, elapsed time or the video autoplay.
-  const square=live&&p>=.881;
-  const movieEligible=useArrivalMovie()&&live;
-  if(!movieEligible||p<.870){arrivalMedium='';arrivalWaitAt=0;arrivalPainted=false;arrivalPromoteAt=0;}
-  // If the exact opening frame stood guard on a slow first visit, start
-  // motion under that same frame, then converge gently to the current
-  // scroll position without cutting to a new angle.
-  if(square&&movieEligible&&arrivalMedium==='geometry'&&arrivalFresh&&
-     arrivalReserveReady&&stage.hasAttribute('data-arrival-reserve')&&!arrivalFlight.seeking){
-    arrivalMedium='movie';arrivalPromoteAt=now;arrivalPainted=true;
-  }
-  if(movieEligible&&square&&!arrivalMedium){
-    if(arrivalFresh)arrivalMedium='movie';
-    else {
-      if(!arrivalWaitAt)arrivalWaitAt=now;
-      if(arrivalFlight.error||now-arrivalWaitAt>1450){
-        arrivalMedium='geometry';prewarmArrivalReserve();
-      }
-      else schedule();
-    }
-  }
-  const movingMovie=arrivalMedium==='movie'&&movieEligible&&square;
-  const waitingMovie=movieEligible&&square&&!arrivalMedium;
-  // Close-up uses indexed geometry, but does not require the orbital globe's
-  // higher DPR. Enter/leave inside moving cloud so the reallocation is covered.
-  if(p>=.870)fitRaster(true);else if(p<.857)fitRaster(false);
-  // Never swap scenes beneath a visible pavilion if the mesh arrives late.
-  if(p<.858){stageMeshLocked=false;authoredSite=Boolean(engine?.authored);}
-  if(square&&!stageMeshLocked){stageMeshLocked=true;authoredSite=Boolean(engine?.authored);}
-  // Only for actual failed/slow native video: the exact rendered opening
-  // frame is a still reserve, never presented as a moving scene. Do not put
-  // the exhibition title over unregistered, generic SiteWorld geometry.
-  const usingStill=movieEligible&&square&&arrivalMedium==='geometry'&&arrivalReserveReady&&(!arrivalFlight.error||!authoredSite);
-  stage.toggleAttribute('data-arrival-reserve',usingStill);
-  const mantle=waitingMovie?1:live?soft(.858,.880,p)*(1-soft(.883,.913,p)):0;
-  landMantle=mantle;
+  fade('vdnkh',step(.955,.988,p));
   const shotP=reduce ? (p<.52?p:p<.72?.60:p<.925?.78:p<.958?.909:1) : p;
   const views=makeCameras(shotP),{base,cam}=views;
-  const reveal=clamp((visual-.870)/.256);
-  if(movingMovie){
-    const moviePhase=clamp((visual-.881)/.245);
-    const approach=arrivalPromoteAt?soft(0,320,now-arrivalPromoteAt):1;
-    arrivalWanted=moviePhase*(arrivalFlight.duration||4)*approach;
-    if(approach<1)schedule();else arrivalPromoteAt=0;
-    paintArrivalSample();
-  }
-  const hasProjectView=movingMovie&&arrivalPainted||usingStill||square&&authoredSite;
-  show('vdnkh',p>.948&&earlyTitle>.01&&hasProjectView);
-  stage.toggleAttribute('data-arrival-movie',movingMovie&&arrivalPainted);
-  landProgress=live?reveal:0;
-  let siteCam=null;
-  if(square&&!movingMovie&&!waitingMovie&&!usingStill&&(!movieEligible||authoredSite&&engine?.authored)||!reduce&&!live&&engine?.siteTris&&shotP>.875){
-    const s=authoredSite&&engine.authored?self.SiteWorld.authoredPath(reveal,portraitActive):self.SiteWorld.path(.846+.154*reveal,mobile);
-    const zoom=portraitActive&&authoredSite?clamp((width/height)/.5,1,1.12):1;
-    siteCam=pose(s.eye,s.F,s.R,s.V,.035,480,Math.atan(Math.tan(s.fov)/zoom));
-  }
-  worldPose=siteCam||cam;
-  const archiveAlpha=!live&&nearPhoto&&(reduce||!engine?.siteTris)?step(.855,.95,shotP):0;
-  const earthVis=square?0:step(.49,.558,shotP)*(1-step(.862,.917,shotP))*(1-(reduce?archiveAlpha:0));
-  if(!reduce&&(earthVis>.018||mantle>.02)&&!launch){
-    if(previousCloud){
-      const dt=Math.min(96,now-previousCloud);
-      cloudCycle=(cloudCycle+dt*.00000059)%1;wind=(wind+dt*.00016)%100;
-    }
-    previousCloud=now;schedule();
-  }else previousCloud=0;
+  worldPose=cam;
+  // Exactly the approved Site easing and path; cloud longitude is a separate time-only layer.
+  const earthVis=step(.49,.558,shotP)*(1-step(.862,.917,shotP));
+  if(!reduce&&earthVis>.018&&!launch){if(previousCloud)cloudCycle=(cloudCycle+Math.min(96,now-previousCloud)*.00000059)%1;previousCloud=now;schedule();}else previousCloud=0;
   const cloudTravel=clamp((shotP-.735)/.23);
-  // The planet's own moving cloud layer remains untouched. Delay the added
-  // near-camera deck so coastline and textured land stay readable until .84;
-  // only the short registered landing bridge fully closes the view.
-  const approachClarity=.47+.12*step(.810,.850,p)+.41*step(.850,.880,p);
-  const cloudAlpha=launch?1:(square?1-soft(.886,.925,p):step(.745,.802,shotP)*approachClarity)*(reduce?.65:1);
-  const siteAlpha=siteCam?(live?1:step(.875,.939,shotP)):0;legacyGroundAlpha=siteAlpha;
-  show('archive',archiveAlpha>.0001);fade('archive',archiveAlpha);
+  const cloudAlpha=launch?1:step(.745,.802,shotP)*(1-step(.916,.982,shotP))*(reduce?.65:1);
+  // The R2 painting must dissolve out of the atmosphere, not over a conflicting old building.
+  // Reserve geometry/image remain available for reduced motion or a failed arrival image only.
+  const legacy=reduce||arrivalPictureFailed&&!portraitActive;
+  const siteAlpha=legacy?step(.867,.939,shotP):0;legacyGroundAlpha=siteAlpha;
+  const archiveAlpha=legacy&&!engine?.siteTris&&nearPhoto?step(.855,.95,shotP):0;
+  const zoom=reduce?1:mix(1.25,1,step(.86,1,shotP));
+  fade('archive',archiveAlpha);
+  const archiveTransform='scale('+zoom.toFixed(4)+') translateY('+mix(-2,0,step(.89,1,shotP)).toFixed(3)+'%)';
+  if(nearPhoto&&$('archive').style.transform!==archiveTransform)$('archive').style.transform=archiveTransform;
+  if(!engine){const a=$('fallback'),o=String(earthVis);if(a.style.getPropertyValue('--fallback')!==o)a.style.setProperty('--fallback',o);}
   const videoLayer=window.spaceMotion?.update(p,selected);
-  stage.toggleAttribute('data-mobile-landing',portraitActive&&phase>.839&&!reduce);
-  stage.toggleAttribute('data-mobile-flight',portraitActive&&phase>=.49&&!reduce);
-  const spaceMovie=videoLayer==='objects';
+  // A scroll-position match cut, not another playback. Reversing scroll reverses only this blend.
+  const landed=arrivalPicture?.complete&&arrivalPicture.naturalWidth&&!reduce ? step(.886,.943,p) : 0;
+  if(arrivalLayer.style.opacity!==landed.toFixed(4))arrivalLayer.style.opacity=landed.toFixed(4);
+  stage.toggleAttribute('data-mobile-landing',portraitActive&&p>.881&&!reduce);
+  if(portraitActive&&landed>0){
+    // Fade the edge through the existing cloud layer, not a sharp landscape insert.
+    // The mask reaches zero before the identical first video frame is revealed.
+    const softEdge=(22*(1-landed)).toFixed(2)+'px';
+    if(arrivalLayer.style.getPropertyValue('--landing-feather')!==softEdge)arrivalLayer.style.setProperty('--landing-feather',softEdge);
+  }
+  const spaceMovie=videoLayer==='objects'||landed>=.9999;
   if(!spaceMovie){
     const skyAlpha=(launch?0:1-step(.64,.811,shotP))*(selected?.54:1);
     if(!skyStamp||skyMemo?.cam!==cam||skyMemo.opacity!==skyAlpha){drawSky(cam,skyAlpha);skyMemo={cam,opacity:skyAlpha};}
   }
-  const missingMedia=movieEligible&&square&&!movingMovie&&!usingStill&&!siteCam;
-  const totalCloud=Math.max(cloudAlpha,mantle,missingMedia?.88:0);
-  stage.toggleAttribute('data-arrival-clear',(movingMovie||usingStill)&&totalCloud<=.004);
-  if(engine&&!spaceMovie&&(!(movingMovie||usingStill)||totalCloud>.004)){
-    engine.begin(launch?base:cam,launch||mantle>=.9999?0:earthVis,reduce?0:cloudCycle);
-    if(!launch&&mantle<.955&&siteAlpha>.004)engine.ground(siteCam,siteAlpha,authoredSite);
-    // Evaluate the bridge volume using the continuously interpolated orbital
-    // view direction on *both* sides, so fog itself cannot jump at the exchange.
-    if(totalCloud>.004)engine.cloudPass(launch?base:cam,cloudTravel,t,totalCloud,mantle);
+  if(engine&&!spaceMovie){
+    engine.begin(launch?base:cam,launch?0:earthVis,reduce?0:cloudCycle);
+    if(!launch&&siteAlpha>.004){
+      if(!views.site){const s=self.SiteWorld.path(shotP,mobile);views.site=pose(s.eye,s.F,s.R,s.V,.05,480,s.fov);}
+      engine.ground(views.site,siteAlpha);
+    }
+    if(cloudAlpha>.004)engine.cloudPass(launch?base:cam,cloudTravel,t,cloudAlpha);
   }
-  // Keep the software view through context recovery until textured WebGL has
-  // actually drawn this view. A restored context alone is not a painted globe.
-  if(orbitRecovering&&(gpuOrbitReady||earthVis<.002))showOrbitRecovery(false);
-  if((!engine||orbitRecovering)&&!spaceMovie&&!launch&&(earthVis>.002||totalCloud>.004)){
-    orbitReserve?.draw(cam,width,height,mantle>=.9999?0:earthVis,reduce?0:cloudCycle,totalCloud,mantle,wind,cloudTravel,now,shotP);
-  }else orbitReserve?.clear();
   if(test&&earthVis>.018&&!spaceMovie&&!pref.matches&&!document.hidden) {
     if(viewTelemetry.length===360)viewTelemetry.shift();
     viewTelemetry.push({at:now,phase:p,cloud:cloudCycle});
@@ -739,27 +490,7 @@ function hash(force=false){
 $('explore').addEventListener('click',e=>{e.preventDefault();stopLaunch();history.pushState(null,'','#objects');to(.32);});
 window.addEventListener('hashchange',()=>hash());
 started=performance.now();restore();rescale();requestAnimationFrame(()=>hash(false));
-const primeLanding=()=>{
-  if(pref.matches)return;
-  if(useArrivalMovie()){landingMovie();if(arrivalProfile()==='wide')prewarmArrivalReserve();}
-  else if(hasAuthoredDesign)engine?.loadAuthored();
-};
-// Keep startup video and poster first. Prime the arrival decoder just before
-// the intro releases input, or as idle work after a returning visitor's first paint.
-if(document.documentElement.classList.contains('motion-intro')){
-  window.addEventListener('motion:intro-prime',primeLanding,{once:true});
-}else if(typeof requestIdleCallback==='function'){
-  requestIdleCallback(primeLanding,{timeout:850});
-}else setTimeout(primeLanding,360);
 if(test)self.filmQA={
-  ...(params.has('render3d')?{capture:(p)=>{
-    if(!engine?.authored)return null;
-    if(flight.width!==width||flight.height!==height){flight.width=width;flight.height=height;}
-    const v=self.SiteWorld.authoredPath(.47+.53*p,true);
-    return engine.capture(pose(v.eye,v.F,v.R,v.V,.035,480,v.fov));
-  }}:{}),
-  read:()=>({p:phase,sample:visualP,depth:landMantle,landingProgress:landProgress,siteLive:liveLanding(),authoredSite,authoredTriangles:engine?.authoredTriangles||0,
-    arrivalMedium,arrivalReady:arrivalFresh,arrivalWanted,arrivalAt:arrivalFlight?.currentTime||0,
-    arrivalSource:arrivalFlight?.currentSrc.split('/').pop(),reserveReady:arrivalReserveReady,reserveFull:arrivalReserveFull,reserveMode:arrivalReserveMode,reserveShown:stage.hasAttribute('data-arrival-reserve'),arrivalMode:getComputedStyle(arrivalFlight).visibility,cloudRaster:engine?.cloudRaster?.()||null,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',earthReserve:$('fallback').dataset.earthRender||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
+  read:()=>({p:phase,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
   go:p=>to(p,'instant'),earthFrames:()=>viewTelemetry.slice()
 };
