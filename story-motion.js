@@ -14,7 +14,8 @@
   const ultraScenes=new Set(beats.filter(x=>x.hasAttribute('data-native-2160p')).map(x=>x.dataset.scene));
   const touchPrimary=matchMedia('(pointer:coarse)');
   const nativeUltra=name=>desktopStory.matches&&!touchPrimary.matches&&ultraScenes.has(name)&&choice()==='2160p';
-  const authoredPoster=(name,phone)=>masters.has(name)?clipDir+masters.get(name)+'/'+name+'-'+(phone?'mobile':mobile.matches?'720p':masters.get(name)==='v8'&&!nativeUltra(name)?'1080p':'2160p')+'.jpg':
+  const arrivalPoster=document.getElementById('arrival-reserve')?.dataset;
+  const authoredPoster=(name,phone)=>name==='arrival'&&arrivalPoster?(phone||window.EightLanding?.portrait?arrivalPoster.phoneSrc:arrivalPoster.src):masters.has(name)?clipDir+masters.get(name)+'/'+name+'-'+(phone?'mobile':mobile.matches?'720p':masters.get(name)==='v8'&&!nativeUltra(name)?'1080p':'2160p')+'.jpg':
     phone?clipDir+(name==='arrival'?'arrival-first-mobile-v6.jpg':'poster-'+name+'-mobile-v6.jpg'):
     name==='arrival'?'assets/arrival-first-2160p.jpg':clipDir+'poster-'+name+'.jpg';
   const portraitPoster=name=>authoredPoster(name,true);

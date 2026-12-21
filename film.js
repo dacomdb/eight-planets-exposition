@@ -60,9 +60,10 @@ function prewarmArrivalReserve(){
   full.src=mode==='portrait'?arrivalReserve.dataset.phoneSrc:arrivalReserve.dataset.src;
 }
 const touchArrival=matchMedia('(pointer:coarse)');
+const tabletArrival=matchMedia('(pointer:coarse) and (orientation:portrait) and (min-width:730px) and (max-width:1024px)');
 function arrivalProfile(){
   if(!arrivalFlight||isRender||test&&params.has('live3d'))return '';
-  if(portraitActive)return arrivalFlight.dataset.src?'portrait':'';
+  if(portraitActive||tabletArrival.matches)return arrivalFlight.dataset.src?'portrait':'';
   return arrivalFlight.dataset.wideSrc?'wide':'';
 }
 const useArrivalMovie=()=>Boolean(arrivalProfile());
@@ -118,8 +119,8 @@ function paintArrivalSample(){
     try{arrivalFlight.currentTime=time;}catch{}
   }else arrivalPainted=true;
 }
-function liveLanding(){return Boolean(engine?.siteTris)&&!pref.matches;}
-window.EightLanding={get active(){return liveLanding()}};
+function liveLanding(){return !pref.matches&&(useArrivalMovie()||Boolean(engine?.siteTris));}
+window.EightLanding={get active(){return liveLanding()},get portrait(){return arrivalProfile()==='portrait'}};
 
 let routeAnchor=0;
 const y0=()=>routeAnchor;
@@ -132,9 +133,14 @@ function prog(gl,vs,fs){
 function makeGL(){
   if(forceStill)return null;
   try{
+    const revision=++contextRevision;
     const gl=flight.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:'low-power'});
     if(!gl)return null;
-    const earth=self.OrbitEarth.makeEarth(gl,ok=>{stage.dataset.earth=ok?'ready':'fallback';schedule()});
+    const earth=self.OrbitEarth.makeEarth(gl,ok=>{
+      if(revision!==contextRevision)return;
+      if(typeof ok==='boolean'){gpuOrbitReady=ok;stage.dataset.earth=ok?'ready':'fallback';}
+      schedule();
+    });
     const clouds=self.OrbitEarth.makeCloud(gl);
     let site=null,authored=null;
     try{site=self.SiteWorld.build(prog,gl);authored=self.V8Square?.build(prog,gl);}catch(e){console.warn('Резервная геометрия площадки',e);}
@@ -231,11 +237,25 @@ function makeGL(){
       get authored(){return Boolean(authored?.ready)},get authoredTriangles(){return authored?.triangles||0;},loadScreen:()=>site?.loadScreen(schedule),siteTris:site?.triangles||0};
   }catch(e){console.warn('Режим без WebGL',e);return null;}
 }
+let orbitReserve=null,orbitRecovering=false,gpuOrbitReady=false,contextRevision=0;
 let engine=document.documentElement.classList.contains('motion-intro')?null:makeGL();
 window.addEventListener('motion:intro-prime',()=>{if(!engine&&!forceStill){engine=makeGL();restore();}},{once:true});
-function restore(){stage.dataset.engine=engine?'webgl':'none';dispatchEvent(new Event('motion:live-landing'));stage.dataset.models=engine?'live':'still'; if(engine){for(const [k,v] of meshSources)engine.register(k,v);if(phase>.35)engine.loadEarth()} rendered=false;schedule();}
-flight.addEventListener('webglcontextlost',e=>{e.preventDefault();engine=null;restore()});
-flight.addEventListener('webglcontextrestored',()=>{engine=makeGL();restore()});
+function showOrbitRecovery(on){
+  orbitRecovering=on;stage.toggleAttribute('data-orbit-recovering',on);
+}
+function restore(recovered=false){
+  gpuOrbitReady=false;delete stage.dataset.earth;
+  showOrbitRecovery(Boolean(recovered&&engine&&phase>.47&&phase<.881));
+  stage.dataset.engine=engine?'webgl':'none';
+  dispatchEvent(new Event('motion:live-landing'));stage.dataset.models=engine?'live':'still';
+  if(engine){
+    for(const [k,v] of meshSources)engine.register(k,v);
+    if(phase>.35)engine.loadEarth();
+  }
+  rendered=false;schedule();
+}
+flight.addEventListener('webglcontextlost',e=>{e.preventDefault();contextRevision++;engine=null;restore();});
+flight.addEventListener('webglcontextrestored',()=>{engine=makeGL();restore(true);});
 function loadMesh(key){
   if(!engine)return Promise.resolve(false);
   if(!requested.has(key)){
@@ -257,7 +277,10 @@ function prepare(p){
   if(p>.065||pref.matches)loadMesh('bench-low');
   if(p>.115&&p<.51&&selected)shot('urn');
   if(p>.23&&p<.51&&selected)shot('bench');
-  if(p>.29)engine?.loadEarth();
+  if(p>.29){
+    if(engine)engine.loadEarth();
+    else (orbitReserve||(orbitReserve=self.OrbitEarthReserve?.make($('fallback'),schedule)))?.prime();
+  }
   if(p>.41)engine?.loadRegion('regional');
   if(p>.63)engine?.loadRegion('near');
   if(p>.07&&!pref.matches)landingMovie();
@@ -268,9 +291,24 @@ function prepare(p){
   const needsGeometry=!movieSet||arrivalMedium==='geometry'&&!arrivalReserveReady;
   if(hasAuthoredDesign&&needsGeometry&&p>(movieSet?.60:.10))engine?.loadAuthored();
   if(p>.74&&needsGeometry&&!engine?.authored)engine?.loadScreen();
-  if(p>.6&&!liveLanding()&&!prepPhoto){
-    prepPhoto=true;const im=new Image();im.src='assets/vdnkh.jpg';
-    im.decode().then(()=>{nearPhoto=true;$('archive').style.backgroundImage='url("assets/vdnkh.jpg")';schedule()}).catch(()=>{});
+  if(p>.6&&!liveLanding()){
+    // Reduced motion gets the same real site, not the old generic square.
+    const picture=portraitActive||tabletArrival.matches?arrivalReserve.dataset.phoneSrc:arrivalReserve.dataset.src;
+    if(picture&&prepPhoto!==picture){
+      prepPhoto=picture;nearPhoto=false;const im=new Image();
+      function ready(){
+        if(prepPhoto===picture&&im.naturalWidth){
+          nearPhoto=true;$('archive').style.backgroundImage='url("'+im.src+'")';schedule();
+        }
+      }
+      im.onload=ready;
+      im.onerror=()=>{
+        im.onerror=null;
+        const mode=portraitActive||tabletArrival.matches?'portrait':'wide';
+        try{im.src=JSON.parse($('v9-arrival-reserve').textContent)[mode]||'';}catch{}
+      };
+      im.src=picture;
+    }
   }
 }
 function camera(q,distance,target){
@@ -518,13 +556,14 @@ function draw(now){
   stage.toggleAttribute('data-arrival-movie',movingMovie&&arrivalPainted);
   landProgress=live?reveal:0;
   let siteCam=null;
-  if(square&&!movingMovie&&!waitingMovie&&!usingStill&&(!movieEligible||authoredSite&&engine?.authored)||!live&&engine?.siteTris&&shotP>.875){
+  if(square&&!movingMovie&&!waitingMovie&&!usingStill&&(!movieEligible||authoredSite&&engine?.authored)||!reduce&&!live&&engine?.siteTris&&shotP>.875){
     const s=authoredSite&&engine.authored?self.SiteWorld.authoredPath(reveal,portraitActive):self.SiteWorld.path(.846+.154*reveal,mobile);
     const zoom=portraitActive&&authoredSite?clamp((width/height)/.5,1,1.12):1;
     siteCam=pose(s.eye,s.F,s.R,s.V,.035,480,Math.atan(Math.tan(s.fov)/zoom));
   }
   worldPose=siteCam||cam;
-  const earthVis=square?0:step(.49,.558,shotP)*(1-step(.862,.917,shotP));
+  const archiveAlpha=!live&&nearPhoto&&(reduce||!engine?.siteTris)?step(.855,.95,shotP):0;
+  const earthVis=square?0:step(.49,.558,shotP)*(1-step(.862,.917,shotP))*(1-(reduce?archiveAlpha:0));
   if(!reduce&&(earthVis>.018||mantle>.02)&&!launch){
     if(previousCloud){
       const dt=Math.min(96,now-previousCloud);
@@ -539,9 +578,7 @@ function draw(now){
   const approachClarity=.47+.12*step(.810,.850,p)+.41*step(.850,.880,p);
   const cloudAlpha=launch?1:(square?1-soft(.886,.925,p):step(.745,.802,shotP)*approachClarity)*(reduce?.65:1);
   const siteAlpha=siteCam?(live?1:step(.875,.939,shotP)):0;legacyGroundAlpha=siteAlpha;
-  const archiveAlpha=!live&&!engine?.siteTris&&nearPhoto?step(.855,.95,shotP):0;
   show('archive',archiveAlpha>.0001);fade('archive',archiveAlpha);
-  if(!engine){const a=$('fallback'),o=String(earthVis);if(a.style.getPropertyValue('--fallback')!==o)a.style.setProperty('--fallback',o);}
   const videoLayer=window.spaceMotion?.update(p,selected);
   stage.toggleAttribute('data-mobile-landing',portraitActive&&phase>.839&&!reduce);
   stage.toggleAttribute('data-mobile-flight',portraitActive&&phase>=.49&&!reduce);
@@ -560,6 +597,12 @@ function draw(now){
     // view direction on *both* sides, so fog itself cannot jump at the exchange.
     if(totalCloud>.004)engine.cloudPass(launch?base:cam,cloudTravel,t,totalCloud,mantle);
   }
+  // Keep the software view through context recovery until textured WebGL has
+  // actually drawn this view. A restored context alone is not a painted globe.
+  if(orbitRecovering&&(gpuOrbitReady||earthVis<.002))showOrbitRecovery(false);
+  if((!engine||orbitRecovering)&&!spaceMovie&&!launch&&(earthVis>.002||totalCloud>.004)){
+    orbitReserve?.draw(cam,width,height,mantle>=.9999?0:earthVis,reduce?0:cloudCycle,totalCloud,mantle,wind,cloudTravel,now,shotP);
+  }else orbitReserve?.clear();
   if(test&&earthVis>.018&&!spaceMovie&&!pref.matches&&!document.hidden) {
     if(viewTelemetry.length===360)viewTelemetry.shift();
     viewTelemetry.push({at:now,phase:p,cloud:cloudCycle});
@@ -717,6 +760,6 @@ if(test)self.filmQA={
   }}:{}),
   read:()=>({p:phase,sample:visualP,depth:landMantle,landingProgress:landProgress,siteLive:liveLanding(),authoredSite,authoredTriangles:engine?.authoredTriangles||0,
     arrivalMedium,arrivalReady:arrivalFresh,arrivalWanted,arrivalAt:arrivalFlight?.currentTime||0,
-    arrivalSource:arrivalFlight?.currentSrc.split('/').pop(),reserveReady:arrivalReserveReady,reserveFull:arrivalReserveFull,reserveMode:arrivalReserveMode,reserveShown:stage.hasAttribute('data-arrival-reserve'),arrivalMode:getComputedStyle(arrivalFlight).visibility,cloudRaster:engine?.cloudRaster?.()||null,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
+    arrivalSource:arrivalFlight?.currentSrc.split('/').pop(),reserveReady:arrivalReserveReady,reserveFull:arrivalReserveFull,reserveMode:arrivalReserveMode,reserveShown:stage.hasAttribute('data-arrival-reserve'),arrivalMode:getComputedStyle(arrivalFlight).visibility,cloudRaster:engine?.cloudRaster?.()||null,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',earthReserve:$('fallback').dataset.earthRender||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
   go:p=>to(p,'instant'),earthFrames:()=>viewTelemetry.slice()
 };

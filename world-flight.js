@@ -201,27 +201,46 @@
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
       let ready=null;
-      function load(source){return ready||(ready=new Promise(resolve=>{
+      function load(source,alternate){return ready||(ready=new Promise(resolve=>{
         if(!source){resolve(false);return;}
-        const image=new Image();
-        image.addEventListener('load',()=>{
-          gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+        let fullReady=false,sourceFailed=false,reserveStarted=false,reserveFailed=false,timer=0;
+        function upload(image){
+          if(gl.isContextLost())return;
+          gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
           gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
           if((image.width&(image.width-1))===0&&(image.height&(image.height-1))===0){
             gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,isRegional?gl.CLAMP_TO_EDGE:gl.REPEAT);
             if(gradients||isRegional){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);}
+          }else{
+            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
           }
-          gl.activeTexture(gl.TEXTURE0);changed(true);resolve(true);
-        },{once:true});
-        image.addEventListener('error',()=>resolve(false),{once:true});image.src=source;
+          gl.activeTexture(gl.TEXTURE0);changed();resolve(true);
+        }
+        function reserve(){
+          if(fullReady||reserveStarted)return;
+          reserveStarted=true;
+          const url=alternate?.();
+          if(!url){reserveFailed=true;if(sourceFailed)resolve(false);return;}
+          const im=new Image();
+          im.onload=()=>{if(!fullReady)upload(im);};
+          im.onerror=()=>{reserveFailed=true;if(sourceFailed)resolve(false);};im.src=url;
+        }
+        const image=new Image();
+        image.onload=()=>{fullReady=true;clearTimeout(timer);upload(image);};
+        image.onerror=()=>{sourceFailed=true;clearTimeout(timer);reserve();if(reserveFailed)resolve(false);};
+        if(alternate)timer=setTimeout(reserve,1250);
+        image.src=source;
       }));}
       return {texture,load};
     }
     const tex=makeTexture(0,[19,30,51,255]), clouds=makeTexture(1,[0,0,0,255]), reg=makeTexture(2,[0,0,0,255],true), near=makeTexture(3,[0,0,0,255],true);
     let regionOK=false,nearOK=false;
-    const load=(map,cloud)=>Promise.all([tex.load(map),clouds.load(cloud)]).then(a=>a[0]);
-    const loadRegion=(what)=>what==='near'?near.load('assets/moscow-bmng.jpg').then(ok=>{nearOK=ok;changed(ok);return ok}):reg.load('assets/europe-wide.jpg').then(ok=>{regionOK=ok;changed(ok);return ok});
+    const reserve=key=>()=>self.OrbitEarthReserve?.texture(key);
+    const load=(map,cloud)=>Promise.all([tex.load(map,reserve('world')).then(ok=>{changed(ok);return ok;}),clouds.load(cloud,reserve('clouds')).then(ok=>{if(ok)changed();return ok;})]).then(a=>a[0]);
+    const loadRegion=(what)=>what==='near'?near.load('assets/moscow-bmng.jpg',reserve('near')).then(ok=>{nearOK=ok;if(ok)changed();return ok}):reg.load('assets/europe-wide.jpg',reserve('regional')).then(ok=>{regionOK=ok;if(ok)changed();return ok});
     function draw(cam,alpha=1,cloudShift=0){
       gl.useProgram(p);gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);
       gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex.texture);

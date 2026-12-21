@@ -186,12 +186,12 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 }
 @media(min-width:730px){
  .story-motion .story-stage[data-entered=true][data-handoff]{opacity:1}
- .story-motion .story-stage[data-handoff=arrival] .story-media{background-image:url(assets/arrival-first-2160p.jpg)}
+ .story-motion .story-stage[data-handoff=arrival] .story-media{background-image:url(assets/motion/v10/arrival-1080p.jpg)}
  .story-motion .story-stage[data-handoff=strata] .story-media{background-image:url(assets/motion/poster-strata.jpg)}
 }
 
 /* Reduced motion keeps the same portrait composition, without a moving decoder. */
-[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:url(assets/motion/v9/arrival-mobile.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:url(assets/motion/v10/arrival-mobile.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=strata]::before{background-image:url(assets/motion/poster-strata-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=concrete]::before{background-image:url(assets/motion/poster-concrete-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=printing]::before{background-image:url(assets/motion/poster-printing-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
@@ -243,7 +243,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 #stage[data-arrival-movie] #arrival-flight{visibility:visible}
 #stage[data-arrival-movie] #stars{visibility:hidden}
 
-#stage[data-arrival-clear] #world,#stage[data-arrival-movie] #fallback{visibility:hidden}
+#stage[data-arrival-clear] :is(#world,#fallback){visibility:hidden}
 
 @media(min-width:730px){
  .story-motion .story-stage[data-live-arrival] .story-shade{
@@ -257,14 +257,30 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 }
 
 #square-title{font-size:clamp(38px,6.7vw,100px);text-shadow:0 2px 24px #05060885}
-@media(min-width:730px){#square-title{max-width:15ch}}
+@media(min-width:730px){#square-title{font-size:clamp(38px,5.7vw,87px);max-width:15ch}}
+#square-site{font-size:clamp(13px,1.08vw,16px);line-height:1.42;max-width:33ch;text-wrap:pretty;margin-top:12px;text-shadow:0 1px 2px #050608,0 2px 6px #050608,0 0 16px #050608}
+@media(max-width:729px){#square-site{max-width:34ch;margin-top:10px}}
+#about:not(.story-motion) .story-beat[data-scene=arrival]{--still:url(assets/motion/v10/arrival-1080p.jpg)}
+@media(max-width:729px) and (orientation:portrait){
+ #about:not(.story-motion) .story-beat[data-scene=arrival]{--still:url(assets/motion/v10/arrival-mobile.jpg)}
+}
+/* A tall touch tablet keeps both pieces of furniture: do not crop the
+   16:9 composition to the central 40% of its frame. Other scenes and the
+   logical scroll layout continue to use their existing breakpoints. */
+@media(pointer:coarse) and (orientation:portrait) and (min-width:730px) and (max-width:1024px){
+ #vdnkh{align-items:center;text-align:center}
+ #square-title{font-size:clamp(42px,8vw,65px)}
+ #about:not(.story-motion) .story-beat[data-scene=arrival]::before{
+   background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/v10/arrival-mobile.jpg)
+ }
+}
 
 #arrival-reserve{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none;z-index:1;visibility:hidden}
 #stage[data-arrival-reserve] #arrival-reserve{visibility:visible}
 #stage[data-arrival-reserve] #stars{visibility:hidden}
 @media(min-width:730px) and (prefers-reduced-motion:reduce){
  .film-story .story-beat[data-scene=arrival]::before{
-   background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/v9/arrival-1080p.jpg)
+   background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/v10/arrival-1080p.jpg)
  }
 }
 
