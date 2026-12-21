@@ -30,14 +30,17 @@ let width=0,height=0,dpr=1,mobile=true,range=1,raf=0,mode='',selected=null,orien
 const meshSources=new Map(), requested=new Map(), shots=new Map();
 const mounts = Object.fromEntries(ids.map(id=>[id,$(id)]));
 const arrivalLayer=document.getElementById('landing-match');
-let arrivalPicture=null,arrivalPictureFailed=false,legacyGroundAlpha=0;
+let arrivalPicture=null,arrivalPictureFailed=false,arrivalPictureMode='',legacyGroundAlpha=0;
 function prepareArrival(){
-  if(arrivalPicture)return;
-  const image=new Image();arrivalPicture=image;image.alt='';image.decoding='async';
+  const mode=portraitActive?'portrait':mobile?'landscape-small':'desktop';
+  if(arrivalPictureMode===mode)return;
+  arrivalPictureMode=mode;arrivalPictureFailed=false;
+  const image=new Image();image.alt='';image.decoding='async';
+  arrivalPicture=image;
+  arrivalLayer.replaceChildren(image);
   image.addEventListener('load',schedule,{once:true});
-  image.addEventListener('error',()=>{arrivalPictureFailed=true;schedule()},{once:true});
-  image.src='assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg';
-  arrivalLayer.append(image);
+  image.addEventListener('error',()=>{if(arrivalPicture===image){arrivalPictureFailed=true;schedule()}},{once:true});
+  image.src=mode==='portrait'?'assets/motion/arrival-first-mobile.jpg':'assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg';
 }
 let routeAnchor=0;
 const y0=()=>routeAnchor;
@@ -136,7 +139,7 @@ function prepare(p){
   if(p>.29)engine?.loadEarth();
   if(p>.41)engine?.loadRegion('regional');
   if(p>.63)engine?.loadRegion('near');
-  if(p>.79&&(pref.matches||arrivalPictureFailed))engine?.loadScreen();
+  if(p>.79&&(pref.matches||arrivalPictureFailed&&!portraitActive))engine?.loadScreen();
   if(p>.6&&!prepPhoto){
     prepPhoto=true;const im=new Image();im.src='assets/vdnkh.jpg';
     im.decode().then(()=>{nearPhoto=true;$('archive').style.backgroundImage='url("assets/vdnkh.jpg")';schedule()}).catch(()=>{});
@@ -219,7 +222,7 @@ function rescale(forcePortrait=false){
   width=stage.clientWidth;height=stage.clientHeight;mobile=mobileQ.matches;
   // Desktop keeps its finished landing pinned under the next viewport. Do not
   // count that extra viewport as flight: the original camera timing is unchanged.
-  const stickyTail=!mobile&&!pref.matches?height:0;
+  const stickyTail=(!mobile||portraitActive)&&!pref.matches?height:0;
   range=Math.max(1,route.scrollHeight-height-stickyTail);
   routeAnchor=route.getBoundingClientRect().top+scrollY;
   const maxDpr=mobile?1.55:1.65;
@@ -279,7 +282,7 @@ function draw(now){
   const cloudAlpha=launch?1:step(.745,.802,shotP)*(1-step(.916,.982,shotP))*(reduce?.65:1);
   // The R2 painting must dissolve out of the atmosphere, not over a conflicting old building.
   // Reserve geometry/image remain available for reduced motion or a failed arrival image only.
-  const legacy=reduce||arrivalPictureFailed;
+  const legacy=reduce||arrivalPictureFailed&&!portraitActive;
   const siteAlpha=legacy?step(.867,.939,shotP):0;legacyGroundAlpha=siteAlpha;
   const archiveAlpha=legacy&&!engine?.siteTris&&nearPhoto?step(.855,.95,shotP):0;
   const zoom=reduce?1:mix(1.25,1,step(.86,1,shotP));
@@ -291,6 +294,12 @@ function draw(now){
   // A scroll-position match cut, not another playback. Reversing scroll reverses only this blend.
   const landed=arrivalPicture?.complete&&arrivalPicture.naturalWidth&&!reduce ? step(.886,.943,p) : 0;
   if(arrivalLayer.style.opacity!==landed.toFixed(4))arrivalLayer.style.opacity=landed.toFixed(4);
+  if(portraitActive&&landed>0){
+    // Fade the edge through the existing cloud layer, not a sharp landscape insert.
+    // The mask reaches zero before the identical first video frame is revealed.
+    const softEdge=(22*(1-landed)).toFixed(2)+'px';
+    if(arrivalLayer.style.getPropertyValue('--landing-feather')!==softEdge)arrivalLayer.style.setProperty('--landing-feather',softEdge);
+  }
   const spaceMovie=videoLayer==='objects'||landed>=.9999;
   if(!spaceMovie){
     const skyAlpha=(launch?0:1-step(.64,.811,shotP))*(selected?.54:1);

@@ -96,13 +96,12 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
    browser toolbar cannot resize the stage or the 16:9 contain opening. */
 :root[data-mobile-story=portrait] {
  --phone-stage-h:100vh;
- --phone-shot-w:min(100vw,calc(max(102px,calc(var(--phone-stage-h) - 202px)) * 1.777778));
- --phone-shot-h:calc(var(--phone-shot-w) * .5625);
- /* Anchor the composition slightly above center on tall screens: when Safari
-    returns from collapsed bars, the same caption still fits the visible area. */
- --phone-composition-h:min(var(--phone-stage-h),710px);
- --phone-shot-top:max(24px,calc((var(--phone-composition-h) - var(--phone-shot-h) - 174px) / 2));
- --phone-copy-top:calc(var(--phone-shot-top) + var(--phone-shot-h) + clamp(13px,3.8vw,22px));
+ --phone-composition-h:min(var(--phone-stage-h),740px);
+ --phone-shot-h:min(calc(100vw * 1.25),max(285px,calc(var(--phone-composition-h) - 103px)));
+ --phone-shot-w:calc(var(--phone-shot-h) * .8);
+ --phone-shot-top:max(12px,calc((var(--phone-composition-h) - var(--phone-shot-h) - 132px) * .32));
+ /* The tallest wide-phone caption also clears browser/safe-area controls at 580px. */
+ --phone-copy-top:calc(var(--phone-shot-top) + var(--phone-shot-h) - clamp(93px,29vw,132px) - clamp(0px,calc((100vw - 407px) * .65),15px));
  --phone-shadow:radial-gradient(ellipse at 50% 47%,#272823 0%,#1b1d18 49%,#141611 100%);
 }
 @supports(height:100svh){
@@ -111,10 +110,15 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 [data-mobile-story=portrait] .route{height:calc(var(--phone-stage-h) * 7.1)}
 [data-mobile-story=portrait] .stage{height:var(--phone-stage-h)}
 [data-mobile-story=portrait] .landing{top:max(25px,calc(var(--phone-stage-h) * .06));bottom:max(25px,calc(var(--phone-stage-h) * .06))}
-[data-mobile-story=portrait] .story-motion{margin-top:calc(-1 * var(--phone-stage-h))}
+[data-mobile-story=portrait] .story-motion{margin-top:calc(-2 * var(--phone-stage-h))}
+@media(prefers-reduced-motion:no-preference){
+ [data-mobile-story=portrait] .route{height:calc(max(3200px,calc(var(--phone-stage-h) * 7.1)) + var(--phone-stage-h))}
+}
+[data-mobile-story=portrait] .story-motion .story-stage[data-entered=true][data-handoff]{opacity:1}
+[data-mobile-story=portrait] .story-motion .story-stage[data-handoff] .story-media{background-image:var(--portrait-handoff)}
 [data-mobile-story=portrait] .story-motion .story-stage{
  height:var(--phone-stage-h);margin-bottom:calc(-1 * var(--phone-stage-h));
- background:var(--phone-shadow);transition:opacity .22s ease-out
+ background:var(--phone-shadow);transition:none
 }
 [data-mobile-story=portrait] .story-motion .story-beat,
 [data-mobile-story=portrait] .story-motion .story-beat:first-child{min-height:calc(var(--phone-stage-h) * 1.06)}
@@ -136,6 +140,15 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 }
 [data-mobile-story=portrait] .story-motion .motion-clip{inset:0;width:100%;height:100%;aspect-ratio:auto}
 [data-mobile-story=portrait] .story-motion .story-stage .story-reader{top:var(--phone-copy-top);bottom:auto}
+[data-mobile-story=portrait] .story-motion .story-reader strong{font-size:clamp(34px,9vw,54px);}
+[data-mobile-story=portrait] .story-motion .story-reader[data-scene=printing] strong{font-size:clamp(32px,8.5vw,47px);}
+[data-mobile-story=portrait] .story-motion .story-shade{
+ background:linear-gradient(180deg,transparent 0,transparent calc(var(--phone-copy-top) - 68px),rgb(9 11 8 / .42) calc(var(--phone-copy-top) - 9px),rgb(12 14 11 / .82) calc(var(--phone-copy-top) + 60px),#24241f calc(var(--phone-copy-top) + 174px));
+}
+[data-mobile-story=portrait] #landing-match img{
+ -webkit-mask-image:linear-gradient(to bottom,transparent,#000 var(--landing-feather,0px),#000 calc(100% - var(--landing-feather,0px)),transparent);
+ mask-image:linear-gradient(to bottom,transparent,#000 var(--landing-feather,0px),#000 calc(100% - var(--landing-feather,0px)),transparent);
+}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat {
  min-height:var(--phone-stage-h);padding-top:var(--phone-copy-top);
  padding-bottom:clamp(20px,7vw,34px);align-items:start;
@@ -158,3 +171,12 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
  .story-motion .story-stage[data-handoff=arrival] .story-media{background-image:url(assets/arrival-first-2160p.jpg)}
  .story-motion .story-stage[data-handoff=strata] .story-media{background-image:url(assets/motion/poster-strata.jpg)}
 }
+
+/* Reduced-motion retains the same authored mobile framing and text footprint. */
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:linear-gradient(180deg,transparent 32%,#101110bb 100%),url(assets/motion/arrival-first-mobile.jpg);background-size:100% 100%,contain}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=strata]::before{background-image:linear-gradient(180deg,transparent 32%,#101110bb 100%),url(assets/motion/poster-strata-mobile.jpg);background-size:100% 100%,contain}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=concrete]::before{background-image:linear-gradient(180deg,transparent 32%,#101110bb 100%),url(assets/motion/poster-concrete-mobile.jpg);background-size:100% 100%,contain}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=printing]::before{background-image:linear-gradient(180deg,transparent 32%,#101110bb 100%),url(assets/motion/poster-printing-mobile.jpg);background-size:100% 100%,contain}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=shell]::before{background-image:linear-gradient(180deg,transparent 32%,#101110bb 100%),url(assets/motion/poster-shell-mobile.jpg);background-size:100% 100%,contain}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=gallery]::before{background-image:linear-gradient(180deg,transparent 32%,#101110bb 100%),url(assets/motion/poster-gallery-mobile.jpg);background-size:100% 100%,contain}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=roof]::before{background-image:linear-gradient(180deg,transparent 32%,#101110bb 100%),url(assets/motion/poster-roof-mobile.jpg);background-size:100% 100%,contain}

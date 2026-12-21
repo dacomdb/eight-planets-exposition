@@ -9,14 +9,22 @@
     return window.Motion60?.sample(v)||null;
   }
   const clipDir='assets/motion/';
+  const portraitScene=()=>Boolean(window.EightPortrait?.active);
+  const portraitPoster=name=>clipDir+(name==='arrival'?'arrival-first-mobile.jpg':'poster-'+name+'-mobile.jpg');
+  const samePortrait=(record)=>record?.portrait===portraitScene();
   const endCap=film.querySelector('.story-shade'), reader=film.querySelector('.story-reader');
   let active=null, warm=null, cursor=0, target=-1, raf=0, lastTop=Infinity, lastDirection=1;
   let nextTimer=0, failed='', part=0, handoffEpoch=0;
   function setHandoff(name=''){
     if((stage.dataset.handoff||'')===name)return;
     handoffEpoch++;
-    if(name)stage.dataset.handoff=name;
-    else delete stage.dataset.handoff;
+    if(name){
+      stage.dataset.handoff=name;
+      if(portraitScene())stage.style.setProperty('--portrait-handoff', 'url("'+portraitPoster(name)+'")');
+      else stage.style.removeProperty('--portrait-handoff');
+    }else{
+      delete stage.dataset.handoff;stage.style.removeProperty('--portrait-handoff');
+    }
   }
   // These are the three local 120+120 cuts in the shipped build. If the
   // manifest is slow/unavailable, never probe a nonexistent unsplit movie.
@@ -52,7 +60,8 @@
   }
   function segment(state,n,complete,fromHold=false){
     const v=state.video, cues=sceneParts(state.index);
-    const inPoint=state.nativePart===null?(cues[n]??0):0, outPoint=state.nativePart===null?(cues[n+1]??Infinity):Infinity;
+    const inPoint=state.portrait||state.nativePart!==null?0:(cues[n]??0);
+    const outPoint=state.portrait||state.nativePart!==null?Infinity:(cues[n+1]??Infinity);
     state.segment=n;
     state.slot=(state.slot||0)+1;
     const current=state.slot;
@@ -60,14 +69,20 @@
     let committed=false;
     const publish=()=>{
       if(!stillCurrent()||committed)return;
+      if(complete&&!canShow(state)){
+        if(!state.decoded){state.warmed=false;v.pause();v.remove();}
+        return;
+      }
       committed=true;
-      if(complete)complete();
+      if(complete){if(state.portrait||state.rail)state.segment=part;complete();}
       else sceneCaption(state.index,state.segment);
       film.dataset.playback='playing';
     };
     const stopAt=(_,t)=>{
-      if(!stillCurrent()||v.ended)return;
+      if(!stillCurrent())return;
+      state.presentedTime=t.mediaTime;
       if((!v.seeking)&&t.mediaTime+.057>=inPoint)publish();
+      if(v.ended)return;
       if(t.mediaTime+.055>=outPoint){
         v.pause();measure(v);film.dataset.playback='settled';return;
       }
@@ -76,7 +91,8 @@
     if(Number.isFinite(v.duration)&&inPoint>=v.duration-.03){fallback(state.index,'invalid-cue');return;}
     v.pause();
     const currentTime=v.currentTime;
-    const jump=!(fromHold&&currentTime>=inPoint-.02&&currentTime<outPoint-.035)&&Math.abs(currentTime-inPoint)>.055;
+    const jump=state.rail&&state.nativePart===1&&!state.decoded?currentTime>.001:
+      !(fromHold&&currentTime>=inPoint-.02&&currentTime<outPoint-.035)&&Math.abs(currentTime-inPoint)>.055;
     if(jump)v.currentTime=inPoint;
     if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(stopAt);
     else {
@@ -106,21 +122,40 @@
     if(!metadata||!Array.isArray(metadata[getName(i)]))return [...new Set(possible)];
     return possible.filter(q=>metadata[getName(i)].includes(q));
   }
-  const match=(record,i,n)=>record?.index===i&&(record.nativePart===null||record.nativePart===n);
+  const match=(record,i,n)=>record?.index===i&&samePortrait(record)&&(record.portrait||record.rail||record.nativePart===null||record.nativePart===n);
+  const canShow=(record)=>{
+    if(!match(record,target,part))return false;
+    // The next authored frame is only valid after the preceding one has actually
+    // played to its end. Never turn a scroll threshold into a camera seek.
+    if(record.rail&&record.nativePart===1)
+      return part===1&&active?.rail&&active.nativePart===0&&active.video.ended;
+    return true;
+  };
+  function continueArrival(){
+    if(!active?.rail||active.nativePart!==0||target!==0)return;
+    if(!warm?.rail||warm.nativePart!==1){
+      discard(warm);warm=prepare(0,1);
+    }
+    if(warm?.ready&&canShow(warm))show(warm);
+  }
   function prepare(i,n=0){
     if(!manifestReady||i<0||i>=beats.length)return null;
     const controller=new AbortController(),{signal}=controller;
     const v=storedVideo();
     v.className='motion-clip'; v.dataset.scene=getName(i); v.preload='metadata';
-    const segmentable=split[getName(i)]||null;
-    const state={video:v,index:i,nativePart:segmentable?n:null,ready:false,decoded:false,quality:choice(),stop:false,warmed:false,controller};
-    let sources=qualitySources(i).filter(q=>!segmentable||segmentable[q]), index=0;
+    const portrait=portraitScene(),segmentable=!portrait&&(split[getName(i)]||null);
+    const rail=!portrait&&i===0&&desktopStory.matches&&Boolean(segmentable);
+    const state={video:v,index:i,portrait,rail,nativePart:segmentable?n:null,ready:false,decoded:false,quality:choice(),stop:false,warmed:false,controller};
+    let sources=portrait?['portrait-native']:qualitySources(i).filter(q=>!segmentable||segmentable[q]), index=0;
     const use=(allowReuse)=>{
       if(state.stop)return;
       if(index===sources.length){
-        state.failed=true; if(target===i)fallback(i,'media-unavailable');return;
+        state.failed=true;
+        // A failed preload must not replace the first half that's visible.
+        if(target===i&&!(state.rail&&state.nativePart===1&&active?.rail))fallback(i,'media-unavailable');
+        return;
       }
-      state.quality=sources[index++];v.src=clip(i,state.quality,state.nativePart);
+      state.quality=sources[index++];v.src=state.portrait?clipDir+getName(i)+'-mobile.mp4':clip(i,state.quality,state.nativePart);
       if(!allowReuse)v.load();
     };
     v.addEventListener('error',()=>{
@@ -130,17 +165,20 @@
     v.addEventListener('loadedmetadata',()=>{
       if(state.stop)return;
       state.ready=true;
-      if(match(state,target,part))show(state);
+      if(canShow(state))show(state);
     },{signal});
     v.addEventListener('ended',()=>{
-      if(active===state){measure(v);film.dataset.playback='settled';sceneCaption(i,state.segment||0);}
+      if(active===state){
+        measure(v);film.dataset.playback='settled';sceneCaption(i,state.segment||0);
+        if(state.rail&&state.nativePart===0&&part===1)continueArrival();
+      }
     },{signal});
     use(true);return state;
   }
   function fallback(i,why){
     failed=why;
     const still=beats[i].dataset.scene==='strata'?'.jpg':'.webp';
-    let src=desktopStory.matches&&i===0?'assets/arrival-first-2160p.jpg':clipDir+'poster-'+getName(i)+'.jpg';
+    let src=portraitScene()?portraitPoster(getName(i)):desktopStory.matches&&i===0?'assets/arrival-first-2160p.jpg':clipDir+'poster-'+getName(i)+'.jpg';
     const reserve='assets/film-'+getName(i)+still;
     const picture=new Image();picture.decoding='async';
     picture.onload=()=>{
@@ -172,24 +210,33 @@
     if(retire!==lastRetire){lastRetire=retire;endCap.style.setProperty('--retire',retire);}
   }
   function show(state){
-    if(state.failed||!state.ready||active===state||state.stop||!match(state,target,part)||state.warmed)return;
+    if(state.failed||!state.ready||active===state||state.stop||!canShow(state)||state.warmed)return;
     state.warmed=true;
     const v=state.video;
     const previous=active;
     const outgoingPoster=window.EightPortrait?.active&&!previous?layer.style.backgroundImage:'';
-    const outgoingHandoff=desktopStory.matches&&!previous&&stage.dataset.handoff;
+    const outgoingHandoff=!previous&&stage.dataset.handoff;
     const handoffAtReveal=handoffEpoch;
-    v.style.visibility='hidden';v.style.opacity=(previous||outgoingPoster||outgoingHandoff)?'0':'1';
+    const adjacent=Boolean(state.rail&&state.nativePart===1&&previous?.rail&&previous.nativePart===0);
+    v.style.visibility='hidden';v.style.opacity=!adjacent&&(previous||outgoingPoster||outgoingHandoff)?'0':'1';
     layer.append(v);
     function commit(){
-      if(!match(state,target,part)||state.stop||state.decoded)return;
+      if(!canShow(state)||state.stop||state.decoded){
+        // A user can reverse while a following segment is decoding. Keep the
+        // old registered frame; let this warmed file reveal when asked again.
+        if(!state.stop&&!state.decoded){state.warmed=false;v.pause();v.remove();}
+        return;
+      }
       state.decoded=true;v.style.visibility='';window.Motion60?.begin(v,'story:'+getName(state.index)+':'+(state.segment||0));
       active=state;warm=null;
       if(previous&&previous!==state){
         previous.video.pause();measure(previous.video);
         // Keep only the decoded outgoing frame for the short edit, never a second playing decoder.
-        requestAnimationFrame(()=>{if(!state.stop)v.style.opacity='1';});
-        setTimeout(()=>discard(previous),260);
+        if(adjacent){discard(previous);setHandoff();}
+        else{
+          requestAnimationFrame(()=>{if(!state.stop)v.style.opacity='1';});
+          setTimeout(()=>discard(previous),260);
+        }
       }
       if(outgoingPoster){
         // Keep the registered image under the first decoded video frame during the fade.
@@ -217,10 +264,13 @@
     nextTimer=setTimeout(()=>{
       if(!active||active.index!==target||reduced.matches||!fonts||document.hidden)return;
       let i=target,n=part+lastDirection;
-      if(n<0||n>=sceneParts(i).length||!split[getName(i)]){
+      if(active.rail&&active.nativePart===0){
+        continueArrival();return;
+      }
+      if(n<0||n>=sceneParts(i).length||active.portrait||active.rail||!split[getName(i)]){
         i+=lastDirection;
         if(i<0||i>=beats.length)return;
-        n=lastDirection>0?0:sceneParts(i).length-1;
+        n=lastDirection>0||desktopStory.matches&&i===0?0:sceneParts(i).length-1;
       }
       if(!match(warm,i,n)){
         discard(warm);warm=prepare(i,n);
@@ -228,7 +278,11 @@
     },420);
   }
   function request(i,n=0){
-    if(i===target&&n===part){if(match(active,i,n)&&active.video.paused&&!active.video.ended&&film.dataset.playback==='playing'&&stage.dataset.entered==='true')active.video.play().catch(()=>{});return;}
+    const formatChanged=[active,warm].some(q=>q?.index===i&&!samePortrait(q));
+    if(i===target&&n===part&&!formatChanged){
+      if(match(active,i,n)&&active.video.paused&&!active.video.ended&&film.dataset.playback==='playing'&&stage.dataset.entered==='true')active.video.play().catch(()=>{});
+      return;
+    }
     const previousPart=part;
     part=n;
     if(i<0){target=-1;clearTimeout(nextTimer);if(warm){discard(warm);warm=null}if(active)active.video.pause();return;}
@@ -239,6 +293,16 @@
       film.dataset.playback='holding';
     }
     if(match(active,i,n)){
+      if(active.portrait||active.rail){
+        active.segment=n;sceneCaption(i,n);
+        if(active.heldForTransition&&active.video.paused&&!active.video.ended){
+          active.video.play().catch(()=>{});film.dataset.playback='playing';
+        }
+        active.heldForTransition=false;
+        if(active.rail&&active.nativePart===0)continueArrival();
+        else preloadNext();
+        return;
+      }
       if(warm&&warm!==active){discard(warm);warm=null;}
       const resume=active.heldForTransition&&active.segment===n;
       active.heldForTransition=false;
@@ -246,9 +310,10 @@
       else if(film.dataset.playback==='holding')film.dataset.playback='settled';
       return;
     }
-    if(!match(warm,i,n)){discard(warm);warm=prepare(i,n);}
+    const start=desktopStory.matches&&i===0?0:n;
+    if(!match(warm,i,n)||warm?.rail&&warm.nativePart!==0){discard(warm);warm=prepare(i,start);}
     if(warm?.ready){
-      if(warm.warmed&&warm.segment!==n){
+      if(warm.warmed&&!warm.rail&&!warm.portrait&&warm.segment!==n){
         const record=warm;record.warmed=false;record.video.style.visibility='hidden';
         show(record);
       }else show(warm);
@@ -279,7 +344,8 @@
     if(g.bottom-y<0){request(-1);return;}
     // A real shot, running at its encoded frame cadence, follows each reading stop.
     // The wheel only chooses the next shot; it never seeks the decoder.
-    if(top>h*.02){
+    const enterAt=portraitScene()?0:h*.02;
+    if(top>enterAt){
       stage.dataset.entered='false';setHandoff();
       if(active?.video&&!active.video.paused)active.video.pause();
       if(!warm&&fonts&&!active)warm=prepare(0);
@@ -295,12 +361,12 @@
     // Hold the approved footer composition; only ramp in its existing background above it.
     setEnd(foot,h);
     if(cursor!==i||!beats[i].dataset.selected){delete beats[cursor].dataset.selected;cursor=i;beats[i].dataset.selected='true';}
-    const aboveTitle=top>h*.02;
+    const aboveTitle=top>enterAt;
     const entered=String(!aboveTitle);if(stage.dataset.entered!==entered)stage.dataset.entered=entered;
     const veil=Math.max(0,Math.min(1,(foot-h*.34)/(h*.42))).toFixed(3);if(veil!==lastVeil){lastVeil=veil;reader.style.setProperty('--reader-veil',veil);}
 
     const current=g.beats[i],next=g.beats[i+1];
-    const start=i===0?h*.02:threshold;
+    const start=i===0?enterAt:threshold;
     const span=Math.max(h*.58,next?next.top-current.top-(i===0?threshold-start:0):current.height);
     const n=sceneParts(i).length;
     if(i===0&&lastDirection<0&&top>-.18*h&&active&&!match(active,0,0)){
@@ -310,10 +376,10 @@
     const cue=Math.floor(progress*n);
     // When the sticky flight reaches its last registered frame, keep that frame
     // under the next viewport until the first decoded ground clip can take over.
-    if(desktopStory.matches&&i<2&&!active&&stage.dataset.playing!=='true'){
+    if((portraitScene()||desktopStory.matches&&i<2)&&!active&&stage.dataset.playing!=='true'){
       setHandoff(getName(i));
       sceneCaption(i,cue);
-    }else if(i>1||!desktopStory.matches)setHandoff();
+    }else if(!portraitScene()&&(i>1||!desktopStory.matches))setHandoff();
     request(i,cue);
     if(foot<-h*.08&&active?.video&&!active.video.paused)active.video.pause();
   }
@@ -324,15 +390,17 @@
     if(noMotion){setHandoff();target=-1;discard(warm);discard(active);warm=null;active=null;layer.style.backgroundImage='';}
     else{target=-1;schedule();}
   }
-  function primeDesktopHandoff(){
-    if(!desktopStory.matches||noMotion||active||stage.dataset.playing==='true')return;
+  function primeHandoff(){
+    if(!(desktopStory.matches||portraitScene())||noMotion||active||stage.dataset.playing==='true')return;
     const g=measurePage(),y=scrollY,top=g.top-y;
-    if(top>g.h*.02||y>=g.bottom||g.beats[2].top-y<g.h*.44)return;
-    const i=g.beats[1].top-y<g.h*.44?1:0;
+    const phone=portraitScene(),edge=g.h*(phone?.42:.44);
+    if(top>(phone?0:g.h*.02)||y>=g.bottom||!phone&&g.beats[2].top-y<edge)return;
+    let i=0;
+    for(let n=1;n<g.beats.length&&g.beats[n].top-y<edge;n++)i=n;
     stage.dataset.entered='true';
     setHandoff(getName(i));
   }
-  window.addEventListener('scroll',()=>{primeDesktopHandoff();schedule();},{passive:true});
+  window.addEventListener('scroll',()=>{primeHandoff();schedule();},{passive:true});
   let portraitRevision=window.EightPortrait?.revision;
   window.addEventListener('resize',()=>{
     const portrait=window.EightPortrait;
@@ -361,7 +429,7 @@
     .then(m=>{clearTimeout(mediaDeadline);enableMedia(m);})
     .catch(()=>{clearTimeout(mediaDeadline);enableMedia(null);});
   if(new URLSearchParams(location.search).has('qa'))window.motionQA={
-    read:()=>({target,part,active:active?.index,warm:warm?.index,scene:film.dataset.scene,playback:film.dataset.playback,time:active?active.video.currentTime+(active.nativePart===null?0:(sceneParts(active.index)[active.nativePart]||0)):null,duration:active?.video.duration,subplan:active?.nativePart,dropped:active?.video.getVideoPlaybackQuality()?.droppedVideoFrames,frames:active?.video.getVideoPlaybackQuality()?.totalVideoFrames,size:[active?.video.videoWidth,active?.video.videoHeight],failed,caption:readerText.textContent,cue:reader.dataset.beat,captionScene:reader.dataset.scene,cadence:active?window.Motion60?.sample(active.video):null}),
-    go:(i,k=0)=>{const h=stage.clientHeight||innerHeight,a=beats[i].getBoundingClientRect(),th=h*(i?(mobile.matches?.42:.44):.02);const span=Math.max(h*.58,a.height-(i?0:h*.42));scrollTo(0,scrollY+a.top-th+span*((k+.16)/sceneParts(i).length));}
+    read:()=>({target,part,active:active?.index,warm:warm?.index,scene:film.dataset.scene,playback:film.dataset.playback,time:active?active.video.currentTime+(active.nativePart===null?0:(sceneParts(active.index)[active.nativePart]||0)):null,duration:active?.video.duration,presented:typeof active?.presentedTime==='number'?active.presentedTime+(active.nativePart===null?0:(sceneParts(active.index)[active.nativePart]||0)):null,subplan:active?.nativePart,portrait:active?.portrait,source:active?.video.currentSrc,dropped:active?.video.getVideoPlaybackQuality()?.droppedVideoFrames,frames:active?.video.getVideoPlaybackQuality()?.totalVideoFrames,size:[active?.video.videoWidth,active?.video.videoHeight],failed,caption:readerText.textContent,cue:reader.dataset.beat,captionScene:reader.dataset.scene,cadence:active?window.Motion60?.sample(active.video):null}),
+    go:(i,k=0)=>{const h=stage.clientHeight||innerHeight,a=beats[i].getBoundingClientRect(),th=h*(i?(mobile.matches?.42:.44):(portraitScene()?0:.02));const span=Math.max(h*.58,a.height-(i?0:h*.42));scrollTo(0,scrollY+a.top-th+span*((k+.16)/sceneParts(i).length));}
   };
 })();
