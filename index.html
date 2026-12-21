@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>html{background:#050608}.motion-intro #intro-gate{position:fixed;inset:0;z-index:90;background:#050608;pointer-events:auto}.motion-intro #intro-gate:not([hidden]){display:block}.motion-intro #intro-gate video{width:100%;height:100%;object-fit:cover;opacity:0}.intro-wordmark{display:none}.motion-intro .intro-wordmark{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:19px;color:#F6F1E7;font:600 13px Montserrat,Arial,sans-serif}</style>
+<script>try{var p=new URLSearchParams(location.search);if(!p.has('skip')&&!location.hash&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!sessionStorage.getItem('eight-motion-intro'))document.documentElement.classList.add('motion-intro')}catch(e){if(!location.hash)document.documentElement.classList.add('motion-intro')}setTimeout(function(){if(!window.motionIntroRunning)document.documentElement.classList.remove('motion-intro')},1700)</script>
+<meta name="theme-color" content="#050608"><title>Восемь планет</title><link rel="icon" href="assets/logo-mark.png" type="image/png">
+<link rel="preload" href="assets/montserrat.ttf" as="font" type="font/ttf" crossorigin><link rel="stylesheet" href="film.css"><link rel="stylesheet" href="motion.css">
+</head><body>
+<div id="intro-gate" aria-hidden="true"><video muted playsinline preload="metadata" disablepictureinpicture tabindex="-1"></video><div class="intro-wordmark"><img src="assets/logo-mark.png" width="64" height="64" alt=""><span>Взлетаем, подождите немного</span></div></div>
+<main>
+<div class="route" id="route">
+  <div class="stage" id="stage">
+    <div class="visual" aria-hidden="true">
+      <div id="archive" class="archive"></div>
+      <canvas id="stars"></canvas><canvas id="world"></canvas>
+      <div id="fallback" class="fallback"></div><div id="space-plate" aria-hidden="true"></div><div id="landing-match" aria-hidden="true"></div><div class="vignette"></div>
+    </div>
+    <div id="takeoff" class="takeoff" hidden>
+      <img src="assets/logo-mark.png" alt="" width="68" height="68">
+      <span>Взлетаем, подождите немного</span>
+    </div>
+    <section id="hero" class="hero" aria-labelledby="title">
+      <img src="assets/logo-mark.png" alt="" width="58" height="58">
+      <h1 id="title">Восемь планет</h1>
+      <p>специально для Геобетон</p>
+    </section>
+    <a class="skip" id="explore" href="#objects">К объектам</a>
+    <div id="objects" class="objects" role="group" aria-label="Объекты" hidden>
+      <button id="urn" type="button" class="spot"><img src="assets/study-urn-form-hd.webp" alt="" loading="lazy"><span>Урна</span></button>
+      <button id="bench" type="button" class="spot"><img src="assets/study-bench-form-hd.webp" alt="" loading="lazy"><span>Скамейка</span></button>
+    </div>
+    <div id="focus" class="focus" aria-labelledby="focus-title" role="region" hidden>
+      <div id="rotate" class="rotate" tabindex="0" role="group" aria-label="Модель предмета. Вращение клавишами направления, увеличение и уменьшение клавишами плюс и минус.">
+        <img id="master" class="master" alt="">
+      </div>
+      <button type="button" class="close" id="close" aria-label="Закрыть">×</button>
+      <div class="caption"><h2 id="focus-title"></h2><p id="focus-copy"></p>
+        <div id="zoom" class="zoom" role="group" aria-label="Масштаб">
+          <button type="button" id="minus" aria-label="Отдалить">−</button><button type="button" id="plus" aria-label="Приблизить">+</button>
+        </div>
+      </div>
+    </div>
+    <section class="landing" id="vdnkh" aria-labelledby="square-title" hidden>
+      <h2 id="square-title">Площадь Промышленности</h2>
+    </section>
+  </div>
+</div>
+<section class="film-story" id="about" aria-labelledby="about-title">
+  <div class="story-stage" aria-hidden="true">
+    <div class="story-media"></div>
+    <div class="story-shade"></div><div class="story-reader" aria-hidden="true"><strong hidden></strong><p></p></div>
+  </div>
+  <div class="story-beats">
+    <article class="story-beat" data-scene="arrival" data-x="54">
+      <div><h2 id="about-title">О проекте</h2><p>«Восемь планет» — проект экспозиции бетонной 3D‑печати на площади Промышленности ВДНХ. Урна и скамейка показывают, как выглядит печатный бетон в привычных предметах.</p></div>
+    </article>
+    <article class="story-beat" data-scene="strata" data-x="39">
+      <div><h3>Стратификация</h3><p>Название переводится как «расслоение». На срезе породы полосы показывают, как она образовалась.</p></div>
+    </article>
+    <article class="story-beat" data-scene="concrete" data-x="54">
+      <div><p>Бетон хранит такой же след: по рельефу можно проследить, как принтер обошёл предмет.</p></div>
+    </article>
+    <article class="story-beat" data-scene="printing" data-x="53">
+      <div><h3>Бетонная 3D‑печать</h3><p>Сопло кладёт бетон по контуру. Каждый проход ложится на предыдущий, и на боковой поверхности остаётся граница между слоями.</p></div>
+    </article>
+    <article class="story-beat" data-scene="shell" data-x="52">
+      <div><h3>Павильон</h3><p>Бетонная оболочка поднимается от земли и загибается над остеклением.</p></div>
+    </article>
+    <article class="story-beat" data-scene="gallery" data-x="50">
+      <div><p>За стеклом видны модели планет и экспозиционная стена.</p></div>
+    </article>
+    <article class="story-beat" data-scene="roof" data-x="52">
+      <div><p>На крыше предусмотрены растения.</p></div>
+    </article>
+  </div>
+</section>
+</main>
+<footer class="footer">
+  <a class="brand" href="#start" aria-label="Восемь планет, к началу"><img src="assets/logo-mark.png" width="46" height="46" alt=""><span>Восемь планет</span></a>
+  <nav aria-label="Материалы"><a href="documentation.html">Документация</a><a href="documentation.html#sources">Лицензии и источники</a></nav>
+  <nav aria-label="Контакты"><a href="https://geobeton3d.ru/">Геобетон</a><a href="mailto:info@geobeton.ru">info@geobeton.ru</a><a href="tel:+79950908891">+7 995 090 88 91</a><a href="https://vdnh.ru/places/537/">Площадь Промышленности ВДНХ</a></nav>
+</footer>
+<noscript><style>.route{height:auto}.stage{position:relative}.archive{opacity:.6;background-image:url(assets/vdnkh.jpg)}.explore{display:none}</style></noscript>
+<script src="media60.js" defer></script><script src="intro-motion.js" defer></script><script src="world-flight.js" defer></script><script src="site-world.js" defer></script><script src="return.js" defer></script><script src="space-motion.js" defer></script><script src="film.js" defer></script><script src="story-motion.js" defer></script>
+<script src="tilda-frame-ready.js" defer></script></body></html>

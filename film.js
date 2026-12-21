@@ -1,0 +1,402 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const route=$('route'),stage=$('stage'),flight=$('world'),sc=$('stars'), sky=sc.getContext('2d',{alpha:true});
+const pref=matchMedia('(prefers-reduced-motion: reduce)'),mobileQ=matchMedia('(max-width:729px)');
+const data={
+  urn:{name:'Урна',copy:'Верхний край оставлен гладким, чтобы вынимать внутреннюю вставку.',base:[-.64,.354],rate:1.04},
+  bench:{name:'Скамейка',copy:'Под деревянным сиденьем видна рифлёная бетонная кромка.',base:[-1.0,.43],rate:1.40}
+};
+const ids=Object.keys(data), params=new URLSearchParams(location.search);
+const test=params.has('qa'),forceStill=params.has('still');
+const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v)),mix=(a,b,t)=>a+(b-a)*t;
+const step=(a,b,x)=>{const s=clamp((x-a)/(b-a));return s*s*(3-2*s)};
+const soft=(a,b,x)=>{const u=clamp((x-a)/(b-a));return u*u*u*(10.+u*(6.*u-15.));};
+const unit=v=>{const vl=Math.hypot(...v)||1;return v.map(x=>x/vl)};
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const sub=(a,b)=>a.map((v,i)=>v-b[i]);
+const Y=[0,1,0];
+const plus=(a,b)=>a.map((v,i)=>v+b[i]),mul=(a,n)=>a.map(v=>v*n);
+const QIDENT=[0,0,0,1];
+function qn(q){const d=Math.hypot(...q)||1;return q.map(v=>v/d);}
+function qm(a,b){const x=a[0],y=a[1],z=a[2],w=a[3],u=b[0],v=b[1],t=b[2],s=b[3];return [w*u+x*s+y*t-z*v,w*v-x*t+y*s+z*u,w*t+x*v-y*u+z*s,w*s-x*u-y*v-z*t];}
+function qa(axis,rad){const v=unit(axis),s=Math.sin(rad*.5);return [v[0]*s,v[1]*s,v[2]*s,Math.cos(rad*.5)];}
+function qr(q,p){const a=q.slice(0,3),t=mul(cross(a,p),2);return plus(plus(p,mul(t,q[3])),cross(a,t));}
+function qdot(a,b){return a.reduce((s,v,i)=>s+v*b[i],0);}
+function qs(a,b,f){const s=qdot(a,b)<0?-1:1;return qn(a.map((v,i)=>mix(v,b[i]*s,f)));}
+function dragQ(q,dx,dy,k=.0068){return qn(qm(q,qa([dy,-dx,0],Math.hypot(dx,dy)*k)));}
+
+let width=0,height=0,dpr=1,mobile=true,range=1,raf=0,mode='',selected=null,orient=QIDENT.slice(),scale=1,rendered=false,lastTrigger=null,skyStamp=null,launch=false,started=0,phase=0,worldPose=null,visible=true,dirtyModels=false,prepPhoto=false,startedStars=false,nearPhoto=false,endFocus=0;
+const meshSources=new Map(), requested=new Map(), shots=new Map();
+const mounts = Object.fromEntries(ids.map(id=>[id,$(id)]));
+const arrivalLayer=document.getElementById('landing-match');
+let arrivalPicture=null,arrivalPictureFailed=false,legacyGroundAlpha=0;
+function prepareArrival(){
+  if(arrivalPicture)return;
+  const image=new Image();arrivalPicture=image;image.alt='';image.decoding='async';
+  image.addEventListener('load',schedule,{once:true});
+  image.addEventListener('error',()=>{arrivalPictureFailed=true;schedule()},{once:true});
+  image.src='assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg';
+  arrivalLayer.append(image);
+}
+let routeAnchor=0;
+const y0=()=>routeAnchor;
+function prog(gl,vs,fs){
+  function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+  const p=gl.createProgram();const v=sh(gl.VERTEX_SHADER,vs),f=sh(gl.FRAGMENT_SHADER,fs);
+  gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);gl.deleteShader(v);gl.deleteShader(f);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p;
+}
+function makeGL(){
+  if(forceStill)return null;
+  try{
+    const gl=flight.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:'low-power'});
+    if(!gl)return null;
+    const earth=self.OrbitEarth.makeEarth(gl,ok=>{stage.dataset.earth=ok?'ready':'fallback';schedule()});
+    const clouds=self.OrbitEarth.makeCloud(gl);
+    let site=null;try{site=self.SiteWorld.build(prog,gl);}catch(e){console.warn("Статический вид площадки",e);}const flightTiles={};
+    const loadRegion=k=>flightTiles[k]||(flightTiles[k]=earth.loadRegion(k));
+    let earthP=null;
+    const loadEarth=()=>earthP||(earthP=earth.load('assets/earth-world.png','assets/earth-clouds-source.jpg'));
+    const vs='attribute vec3 p,n;attribute float m;uniform mat4 v;uniform mat3 r;uniform vec3 o;uniform float z;varying vec3 P,N;varying float M;void main(){P=p;N=r*n;M=m;gl_Position=v*vec4(r*p*z+o,1.0);}';
+    const fs=[
+      'precision mediump float;uniform float opacity;uniform highp mat3 r;varying vec3 P,N;varying float M;',
+      'float hash(vec3 p){p=fract(p*.3183099+vec3(.11,.23,.43));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}',
+      'float grit(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float a=mix(hash(i),hash(i+vec3(1.,0.,0.)),f.x),b=mix(hash(i+vec3(0.,1.,0.)),hash(i+vec3(1.,1.,0.)),f.x);float c=mix(hash(i+vec3(0.,0.,1.)),hash(i+vec3(1.,0.,1.)),f.x),d=mix(hash(i+vec3(0.,1.,1.)),hash(i+vec3(1.,1.,1.)),f.x);return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);}',
+      'void main(){vec3 n=normalize(N);if(!gl_FrontFacing)n=-n;vec3 L=normalize(vec3(-.52,.83,.49)),F=normalize(vec3(.64,.18,.43)),B=normalize(vec3(.34,.45,-.66));',
+      'vec3 base=vec3(.385,.402,.411);float rib=0.;float rough=.78;',
+      'if(M<.5){rib=1.;}else if(M<1.5){base=vec3(.08,.091,.108);rough=.40;}else if(M<2.5){base=vec3(.24,.255,.265);}',
+      'else if(M<3.5){base=vec3(.29,.295,.286);rib=1.;}else if(M<4.5){base=vec3(.24,.178,.13);rough=.66;}else {base=vec3(.09,.097,.106);}',
+      'float e=1.-abs(dot(n,r[1]));float line=P.y*(M<2.?219.:540.)+.22*sin(P.z*12.);float wave=cos(line);',
+      'vec3 pr=n+r[1]*rib*e*wave*.105;n=normalize(pr);',
+      'float p1=grit(P*107.),p2=grit(P*313.),w=grit(P*vec3(15.,91.,146.));',
+      'float l=.22+.78*max(dot(n,L),0.)+.15*max(dot(n,F),0.)+.22*max(dot(n,B),0.);',
+      'float glint=pow(max(0.,dot(n,normalize(vec3(-.22,.39,1.)))),mix(30.,7.,rough))*(1.-rough)*.07;',
+      'vec3 lambert=base*l*(.93+(p1-.5)*.24+(p2-.5)*.11+rib*e*(.09*sin(line)-.034)+(M>3.5&&M<4.5?(w-.5)*.35:0.));',
+      'vec3 rgb=pow(max(vec3(.002),lambert+glint),vec3(.49));gl_FragColor=vec4(rgb,opacity);}'
+    ].join('');
+    const p=prog(gl,vs,fs);
+    const a=Object.fromEntries(['p','n','m'].map(k=>[k,gl.getAttribLocation(p,k)]));
+    const u=Object.fromEntries(['v','r','o','z','opacity'].map(k=>[k,gl.getUniformLocation(p,k)]));
+    const models=new Map();
+    gl.clearColor(0,0,0,0);gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    const register=(k,raw)=>{const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,raw,gl.STATIC_DRAW);models.set(k,{buf,n:raw.byteLength/10});};
+    function cleanAttribs(){for(const k of Object.values(a))gl.disableVertexAttribArray(k);}
+    function begin(cam,earthAlpha,cloudShift=0){
+      gl.viewport(0,0,flight.width,flight.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.depthFunc(gl.LEQUAL);cleanAttribs();
+      if(earthAlpha>.002)earth.draw(cam,earthAlpha,cloudShift);
+
+    }
+    function render(id,cam,pos,rot,size,opacity){
+      const o=models.get(id);if(!o||opacity<.004)return;
+      gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.uniformMatrix4fv(u.v,false,cam.mat);
+      gl.uniformMatrix3fv(u.r,false,new Float32Array([...qr(rot,[1,0,0]),...qr(rot,[0,1,0]),...qr(rot,[0,0,1])]));
+      gl.uniform3fv(u.o,pos);gl.uniform1f(u.z,size);gl.uniform1f(u.opacity,opacity);
+      gl.bindBuffer(gl.ARRAY_BUFFER,o.buf);
+      gl.enableVertexAttribArray(a.p);gl.vertexAttribPointer(a.p,3,gl.SHORT,true,10,0);
+      gl.enableVertexAttribArray(a.n);gl.vertexAttribPointer(a.n,3,gl.BYTE,true,10,6);
+      gl.enableVertexAttribArray(a.m);gl.vertexAttribPointer(a.m,1,gl.BYTE,false,10,9);
+      gl.drawArrays(gl.TRIANGLES,0,o.n);
+    }
+    const cloudPass=(cam,fl,t,alpha)=>{cleanAttribs(); if(alpha>.003)clouds.draw(cam,fl,t,alpha);};
+    const ground=(cam,alpha)=>{
+      if(!site)return;cleanAttribs();site.draw(cam,alpha);
+      for(const id of ids){const data=self.SiteWorld.layout[id];const key=models.has(id+'-high')?id+'-high':id+'-low';if(models.has(key))render(key,cam,data.pos,qa([0,1,0],data.yaw),data.scale,alpha);}
+      cleanAttribs();
+    };
+    return {begin,render,register,loadEarth,loadRegion,regionState:earth.regionState,models,ground,cloudPass,loadScreen:()=>site?.loadScreen(schedule),siteTris:site?.triangles||0};
+  }catch(e){console.warn('Режим без WebGL',e);return null;}
+}
+let engine=document.documentElement.classList.contains('motion-intro')?null:makeGL();
+window.addEventListener('motion:intro-prime',()=>{if(!engine&&!forceStill){engine=makeGL();restore();}},{once:true});
+function restore(){stage.dataset.engine=engine?'webgl':'none';stage.dataset.models=engine?'live':'still'; if(engine){for(const [k,v] of meshSources)engine.register(k,v);if(phase>.35)engine.loadEarth()} rendered=false;schedule();}
+flight.addEventListener('webglcontextlost',e=>{e.preventDefault();engine=null;restore()});
+flight.addEventListener('webglcontextrestored',()=>{engine=makeGL();restore()});
+function loadMesh(key){
+  if(!engine)return Promise.resolve(false);
+  if(!requested.has(key)){
+    const network=fetch('assets/'+key+'.bin').then(r=>{if(!r.ok)throw Error(key);return r.arrayBuffer()})
+      .then(buf=>{if(!buf.byteLength||buf.byteLength%30)throw Error(key);meshSources.set(key,buf);if(engine)engine.register(key,buf);schedule();return true})
+      .catch(()=>{requested.delete(key);schedule();return false});
+    requested.set(key,network);
+  }
+  return requested.get(key);
+}
+function shot(id){
+  if(!shots.has(id)){const im=new Image();im.decoding='async';im.src='assets/study-'+id+'-form-3840.png';shots.set(id,im);}
+  return shots.get(id);
+}
+function background(name,fn){const script=document.createElement('script');script.src='assets/'+name;script.onload=fn;document.head.append(script);}
+function prepare(p){
+  if(!startedStars){startedStars=true;background('stars.js',()=>{skyStamp=null;schedule()});}
+  if(p>.025||pref.matches)loadMesh('urn-low');
+  if(p>.065||pref.matches)loadMesh('bench-low');
+  if(p>.115&&p<.51&&selected)shot('urn');
+  if(p>.23&&p<.51&&selected)shot('bench');
+  if(p>.29)engine?.loadEarth();
+  if(p>.41)engine?.loadRegion('regional');
+  if(p>.63)engine?.loadRegion('near');
+  if(p>.79&&(pref.matches||arrivalPictureFailed))engine?.loadScreen();
+  if(p>.6&&!prepPhoto){
+    prepPhoto=true;const im=new Image();im.src='assets/vdnkh.jpg';
+    im.decode().then(()=>{nearPhoto=true;$('archive').style.backgroundImage='url("assets/vdnkh.jpg")';schedule()}).catch(()=>{});
+  }
+}
+function camera(q,distance,target){
+  const eye=plus(target,mul(qr(q,[0,0,1]),distance));
+  return pose(eye,qr(q,[0,0,-1]),qr(q,[1,0,0]),qr(q,[0,1,0]));
+}
+function pose(eye,F,R,V,near=.13,far=220,fov=.38){
+  const factor=1/Math.tan(fov),sy=factor,sx=factor/(width/height);
+  const zx=-(far+near)/(far-near),zw=-2*far*near/(far-near);
+  const mat=new Float32Array([
+    R[0]*sx,V[0]*sy,-F[0]*zx,F[0],
+    R[1]*sx,V[1]*sy,-F[1]*zx,F[1],
+    R[2]*sx,V[2]*sy,-F[2]*zx,F[2],
+    -dot(R,eye)*sx,-dot(V,eye)*sy,dot(F,eye)*zx+zw,-dot(F,eye)
+  ]);
+  return {eye,F,R,V,sx,sy,mat};
+}
+function project(cam,point){
+  const p=sub(point,cam.eye), d=dot(cam.F,p);
+  return {x:(.5+.5*dot(cam.R,p)*cam.sx/d)*width,y:(.5-.5*dot(cam.V,p)*cam.sy/d)*height,z:d,px:height*cam.sy*.5/d};
+}
+function drawSky(cam,o){
+  const stamp=[width,height,...cam.F.map(x=>x.toFixed(5)),o.toFixed(3)].join(',');
+  if(!sky||stamp===skyStamp)return;
+  skyStamp=stamp;sky.setTransform(dpr,0,0,dpr,0,0);sky.clearRect(0,0,width,height);
+  if(o<.005)return;
+  const catalog=self.HYG||[];
+  const halfX=width/2,halfY=height/2,F=cam.F,R=cam.R,V=cam.V;
+  const divisorX=cam.sx*halfX,divisorY=cam.sy*halfY;
+  for(let i=0;i<catalog.length;i+=5){
+    const x=catalog[i],y=catalog[i+1],z=catalog[i+2],z0=F[0]*x+F[1]*y+F[2]*z;
+    if(z0<.19)continue;
+    const X=halfX+(R[0]*x+R[1]*y+R[2]*z)*divisorX/z0;
+    const H=halfY-(V[0]*x+V[1]*y+V[2]*z)*divisorY/z0;
+    if(X<0||X>width||H<0||H>height)continue;
+    const mag=catalog[i+3],ci=catalog[i+4],b=clamp((6.3-mag)/5),size=.34+b*.98;
+    sky.globalAlpha=o*(.24+.67*b);
+    sky.fillStyle=ci<.1?'#dae7ff':ci>1.17?'#ffe9d3':'#f3f5ff';
+    sky.fillRect(Math.round(X*dpr)/dpr,Math.round(H*dpr)/dpr,size,size);
+    if(b>.72 && !mobile){sky.globalAlpha=o*.1*b;sky.fillRect(X-.65,H-.65,size+1.3,size+1.3);}
+  }
+  sky.globalAlpha=1;
+}
+
+function coords(x,y,z,cam){const d=cam.eye[2]-z;return [(x*2-1)*d/cam.sx,(1-y*2)*d/cam.sy,z];}
+function orient0(id){const [yaw,pitch]=data[id].base;return qm(qa([1,0,0],pitch),qa([0,1,0],yaw));}
+function rescale(){
+  width=stage.clientWidth;height=stage.clientHeight;range=Math.max(1,route.scrollHeight-height);mobile=mobileQ.matches;
+  routeAnchor=route.getBoundingClientRect().top+scrollY;
+  const maxDpr=mobile?1.55:1.65;
+  dpr=Math.max(.65,Math.min(Math.max(1.2,devicePixelRatio||1),maxDpr,Math.sqrt((mobile?1750000:3100000)/(Math.max(1,width*height)))));
+  for(const canvas of [sc,flight]){canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);}
+  skyStamp=null;schedule();
+}
+function show(id,on){const x=$(id);if(x.hidden===on)x.hidden=!on;}
+function fade(id,n){const o=clamp(n).toFixed(3),x=$(id);if(x.style.opacity!==o)x.style.opacity=o;}
+function to(t,mode=undefined){scrollTo({top:y0()+range*t,behavior:mode||(pref.matches?'instant':'smooth')});}
+function schedule(){if(!raf&&visible)raf=requestAnimationFrame(draw);}
+function label(id,x,y,w,h,has){
+  const n=mounts[id];n.style.setProperty('--x',x.toFixed(2)+'px');n.style.setProperty('--y',y.toFixed(2)+'px');
+  n.style.setProperty('--w',w.toFixed(2)+'px');n.style.setProperty('--h',h.toFixed(2)+'px');
+  n.dataset.missing=String(!has);
+}
+let floatCheck=null, cloudCycle=0,previousCloud=0,stageNotified=false,camMemo=null;
+let skyMemo=null;
+const viewTelemetry=[];
+function makeCameras(p){
+  if(camMemo?.p===p&&camMemo.w===width&&camMemo.h===height&&camMemo.mobile===mobile)return camMemo;
+  const base=camera(QIDENT,4.7,[0,0,0]);
+  const c0=self.OrbitEarth.path(p,base,mobile);
+  const cam=pose(c0.eye,c0.F,c0.R,c0.V,.006,350,.38);
+  return camMemo={p,w:width,h:height,mobile,base,cam,site:null};
+}
+function draw(now){
+  raf=0;if(!width||!height)return;
+  phase=clamp((scrollY-y0())/range);
+  prepare(phase);
+  const reduce=pref.matches;
+  if(launch&&(!started||now-started>2950))stopLaunch();
+  const t=launch?clamp((now-started)/2950):-1;
+  const p=phase;
+  if(p>.62&&!reduce)prepareArrival();
+  const kind=p<.13?'title':p<.50?'objects':p<.955?'flight':'square';
+  mode=kind;if(stage.dataset.phase!==kind)stage.dataset.phase=kind;
+  if(selected&&kind!=='objects')closeDetail(false);
+  show('takeoff',launch);
+  show('hero',!launch&&p<.16);
+  show('explore',!launch&&p<.124);
+  show('objects',!launch&&!selected&&p>.12&&p<.505);
+  show('focus',Boolean(selected&&!launch));
+  show('vdnkh',p>.954&&(Boolean(arrivalPicture?.naturalWidth)||Boolean(engine?.siteTris)||nearPhoto));
+
+  fade('hero',1-step(.076,.147,p));
+  fade('explore',1-step(.075,.118,p));
+  fade('vdnkh',step(.955,.988,p));
+  const shotP=reduce ? (p<.52?p:p<.72?.60:p<.925?.78:p<.958?.909:1) : p;
+  const views=makeCameras(shotP),{base,cam}=views;
+  worldPose=cam;
+  // Exactly the approved Site easing and path; cloud longitude is a separate time-only layer.
+  const earthVis=step(.49,.558,shotP)*(1-step(.862,.917,shotP));
+  if(!reduce&&earthVis>.018&&!launch){if(previousCloud)cloudCycle=(cloudCycle+Math.min(96,now-previousCloud)*.00000059)%1;previousCloud=now;schedule();}else previousCloud=0;
+  const cloudTravel=clamp((shotP-.735)/.23);
+  const cloudAlpha=launch?1:step(.745,.802,shotP)*(1-step(.916,.982,shotP))*(reduce?.65:1);
+  // The R2 painting must dissolve out of the atmosphere, not over a conflicting old building.
+  // Reserve geometry/image remain available for reduced motion or a failed arrival image only.
+  const legacy=reduce||arrivalPictureFailed;
+  const siteAlpha=legacy?step(.867,.939,shotP):0;legacyGroundAlpha=siteAlpha;
+  const archiveAlpha=legacy&&!engine?.siteTris&&nearPhoto?step(.855,.95,shotP):0;
+  const zoom=reduce?1:mix(1.25,1,step(.86,1,shotP));
+  fade('archive',archiveAlpha);
+  const archiveTransform='scale('+zoom.toFixed(4)+') translateY('+mix(-2,0,step(.89,1,shotP)).toFixed(3)+'%)';
+  if(nearPhoto&&$('archive').style.transform!==archiveTransform)$('archive').style.transform=archiveTransform;
+  if(!engine){const a=$('fallback'),o=String(earthVis);if(a.style.getPropertyValue('--fallback')!==o)a.style.setProperty('--fallback',o);}
+  const videoLayer=window.spaceMotion?.update(p,selected);
+  // A scroll-position match cut, not another playback. Reversing scroll reverses only this blend.
+  const landed=arrivalPicture?.complete&&arrivalPicture.naturalWidth&&!reduce ? step(.886,.943,p) : 0;
+  if(arrivalLayer.style.opacity!==landed.toFixed(4))arrivalLayer.style.opacity=landed.toFixed(4);
+  const spaceMovie=videoLayer==='objects'||landed>=.9999;
+  if(!spaceMovie){
+    const skyAlpha=(launch?0:1-step(.64,.811,shotP))*(selected?.54:1);
+    if(!skyStamp||skyMemo?.cam!==cam||skyMemo.opacity!==skyAlpha){drawSky(cam,skyAlpha);skyMemo={cam,opacity:skyAlpha};}
+  }
+  if(engine&&!spaceMovie){
+    engine.begin(launch?base:cam,launch?0:earthVis,reduce?0:cloudCycle);
+    if(!launch&&siteAlpha>.004){
+      if(!views.site){const s=self.SiteWorld.path(shotP,mobile);views.site=pose(s.eye,s.F,s.R,s.V,.05,480,s.fov);}
+      engine.ground(views.site,siteAlpha);
+    }
+    if(cloudAlpha>.004)engine.cloudPass(launch?base:cam,cloudTravel,t,cloudAlpha);
+  }
+  if(test&&earthVis>.018&&!spaceMovie&&!pref.matches&&!document.hidden) {
+    if(viewTelemetry.length===360)viewTelemetry.shift();
+    viewTelemetry.push({at:now,phase:p,cloud:cloudCycle});
+  }
+  if(!launch&&p>.10&&p<.515&&!selected){
+    const showObject=soft(.106,.195,p)*(1-soft(.437,.511,p));
+    fade('objects',showObject);
+    floatCheck={}; const age=reduce?0:now/1000;
+    if(!reduce&&showObject>.004)schedule();
+    ids.forEach((id,i)=>{
+      const pinned=videoLayer==='objects'?window.spaceMotion?.place(id,width,height):null;
+      if(pinned){label(id,...pinned,true);if(test)floatCheck[id]={screen:pinned};return;}
+      const isUrn=i===0;
+      const x=mobile?(isUrn?.35:.63):(isUrn?.392:.606);
+      const y=mobile?(isUrn?.36:.60):(isUrn?.433:.562);
+      const depth=isUrn?.32:-.32;
+      const w=mobile?(isUrn?.29:.48):(isUrn?.125:.205);
+      const screen=width*w;
+      const low=engine?.models.has(id+'-low');
+      const t=age*(isUrn?.54:.38)+i*2.35; const motion=reduce?0:showObject; const fx=x+(Math.sin(t*.73)-Math.sin(i*2.35*.73))*.026*motion, fy=y+(Math.sin(t)-Math.sin(i*2.35))*.032*motion;
+      const dz=(Math.cos(t*.62)-Math.cos(i*2.35*.62))*.15*motion;
+      const lean=qa(isUrn?[.40,.1,.76]:[.30,.65,.16],(Math.sin(t*.67)-Math.sin(i*2.35*.67))*.21*motion);
+      const az=qa([0,1,0],(Math.sin(t*.48)-Math.sin(i*2.35*.48))*.32*motion);
+      const attitude=qm(az,qm(lean,orient0(id))); const pos=coords(fx,fy,depth+dz,base);
+      floatCheck[id]={pos,attitude};
+      const pixel=project(base,pos).px;
+      const projectedW=clamp(screen,isUrn?102:162,isUrn?height*.32:height*.43);
+      const size=projectedW/pixel*(isUrn?.51:.56);
+      const objectH=projectedW*(isUrn?.99:.48);
+      label(id,fx*width,fy*height,projectedW,objectH,Boolean(low));
+      if(engine&&low&&!spaceMovie)engine.render(id+'-low',base,pos,attitude,size,showObject);
+    });
+  }
+  if(selected){
+    const id=selected,high=engine?.models.has(id+'-high');
+    const master=$('master');
+    $('rotate').dataset.interactive=String(Boolean(high));
+    $('rotate').setAttribute('tabindex',high?'0':'-1');
+    show('zoom',Boolean(high));$('minus').disabled=scale<=.66;$('plus').disabled=scale>=1.55;
+    const y=height<500?.45:.417, perc=mobile?.84:.695;
+    const screen=Math.min(width*(id==='urn'&&mobile?.73:perc),height*(id==='urn'?.53:.87));
+    const pos=coords(.5,y,0,base);
+    const size=screen/project(base,pos).px*(id==='urn'?.46:.57)*scale;
+    let mixLive=0;
+    if(high){
+      if(!endFocus)endFocus=now;
+      mixLive=reduce?1:step(0,260,now-endFocus);
+      engine.render(id+'-high',base,pos,qm(orient,orient0(id)),size,mixLive);
+      if(mixLive<1)schedule();
+    }
+    master.style.opacity=(high?1-mixLive:1).toFixed(3);
+    if(high&&mixLive>=1){master.setAttribute('aria-hidden','true');}
+  }
+  if(launch)schedule();
+  if(!stageNotified){stageNotified=true;requestAnimationFrame(()=>dispatchEvent(new Event('motion:stage-ready')));}
+}
+function choose(id){
+  if(past()||!data[id]||selected===id)return;
+  lastTrigger=mounts[id];selected=id;orient=QIDENT.slice();scale=1;endFocus=0;
+  const m=$('master'),im=shot(id);
+  m.removeAttribute('aria-hidden');m.src=im.src;m.alt='Рендер: '+data[id].name;m.style.opacity='1';
+  $('focus-title').textContent=data[id].name;$('focus-copy').textContent=data[id].copy;
+  show('focus',true);show('objects',false);$('close').focus({preventScroll:true});
+  loadMesh(id+'-high');schedule();
+}
+function closeDetail(focus=true){
+  if(!selected)return;
+  selected=null;endFocus=0;show('focus',false);
+  if(focus&&lastTrigger){show('objects',true);lastTrigger.focus({preventScroll:true});}
+  schedule();
+}
+function past(){return phase<.11||phase>.51;}
+function zoomBy(delta){scale=clamp(scale+delta,.66,1.55);endFocus=performance.now()-360;schedule();}
+for(const id of ids)mounts[id].addEventListener('click',()=>choose(id));
+$('close').addEventListener('click',()=>closeDetail());
+$('plus').addEventListener('click',()=>zoomBy(.14));$('minus').addEventListener('click',()=>zoomBy(-.14));
+let gesture=null;
+$('rotate').addEventListener('pointerdown',e=>{
+  if(!selected||!engine?.models.has(selected+'-high')||e.button>0||!e.isPrimary)return;
+  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,kind:e.pointerType,drag:false};
+  if(e.pointerType==='mouse')$('rotate').setPointerCapture(e.pointerId);
+});
+$('rotate').addEventListener('pointermove',e=>{
+  const g=gesture;if(!g||g.id!==e.pointerId)return;
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;
+  if(!g.drag){
+    if(Math.hypot(dx,dy)<7)return;
+    if(g.kind==='touch'&&Math.abs(dy)>Math.abs(dx)*.88){gesture=null;return;}
+    g.drag=true;$('rotate').classList.add('dragging');
+    if(g.kind==='touch')try{$('rotate').setPointerCapture(e.pointerId)}catch(e){}
+  }
+  orient=dragQ(orient,e.clientX-g.lastX,e.clientY-g.lastY,.0086);
+  g.lastX=e.clientX;g.lastY=e.clientY;endFocus=performance.now()-360;schedule();
+});
+for(const evt of ['pointerup','pointercancel','lostpointercapture'])$('rotate').addEventListener(evt,e=>{if(gesture?.id===e.pointerId){gesture=null;$('rotate').classList.remove('dragging');}});
+$('rotate').addEventListener('keydown',e=>{
+  if(!selected||!engine?.models.has(selected+'-high'))return;
+  const a={ArrowLeft:[-22,0],ArrowRight:[22,0],ArrowUp:[0,-22],ArrowDown:[0,22]}[e.key];
+  if(a){orient=dragQ(orient,...a,.009);e.preventDefault();endFocus=performance.now()-360;schedule()}
+  if(e.key==='+'||e.key==='='){e.preventDefault();zoomBy(.14);}
+  if(e.key==='-'){e.preventDefault();zoomBy(-.14);}
+  if(e.key==='Home'){e.preventDefault();orient=QIDENT.slice();scale=1;schedule();}
+});
+function stopLaunch(){
+  if(!launch)return;launch=false;try{sessionStorage.setItem('eight-intro','seen')}catch(e){} prepStars();schedule();
+}
+function prepStars(){prepare(phase);}
+for(const evt of ['wheel','touchstart','pointerdown'])window.addEventListener(evt,e=>{if(e.isTrusted)stopLaunch()},{passive:true,capture:true});
+window.addEventListener('keydown',e=>{if(e.isTrusted)stopLaunch();if(e.key==='Escape')closeDetail();});
+window.addEventListener('scroll',()=>{if(launch&&scrollY>2)stopLaunch();schedule()},{passive:true});
+window.addEventListener('resize',rescale,{passive:true});
+let routeView=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)schedule();},{rootMargin:'100px'});
+routeView.observe(route);
+window.addEventListener('pageshow',rescale);
+pref.addEventListener('change',()=>{if(pref.matches)stopLaunch();rescale();});
+function hash(force=false){
+  const k=location.hash;
+  if(!force&&!k)return;
+  if(k==='#objects')to(.32,'instant');
+  else if(k==='#vdnkh')to(1,'instant');
+  else if(k==='#start')to(0,'instant');
+  else if(k==='#urn'||k==='#bench'){to(.32,'instant');requestAnimationFrame(()=>{phase=.32;choose(k.slice(1));})}
+}
+$('explore').addEventListener('click',e=>{e.preventDefault();stopLaunch();history.pushState(null,'','#objects');to(.32);});
+window.addEventListener('hashchange',()=>hash());
+started=performance.now();restore();rescale();requestAnimationFrame(()=>hash(false));
+if(test)self.filmQA={
+  read:()=>({p:phase,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
+  go:p=>to(p,'instant'),earthFrames:()=>viewTelemetry.slice()
+};

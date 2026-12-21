@@ -1,0 +1,1 @@
+(()=>{if(self===parent)return;window.addEventListener('message',e=>{if(e.source!==parent||e.data?.type!=='eight-planets:probe'||e.data.version!==1||!document.querySelector('#route')||!window.Motion60)return;try{parent.postMessage({type:'eight-planets:ready',version:1},e.origin)}catch(_){}})})();
