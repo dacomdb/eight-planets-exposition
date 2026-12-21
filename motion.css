@@ -92,7 +92,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 /* Only the scroll position controls this match cut from live Earth to the pavilion. */
 #landing-match{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden;opacity:0}
 #landing-match img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
-@media(prefers-reduced-motion:reduce){#landing-match{display:none!important}}
+@media(prefers-reduced-motion:reduce){#landing-match:not([data-cut=land]){display:none!important}}
 
 
 /* The story clock keeps a stable small viewport. The painted window fills the
@@ -141,7 +141,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 [data-mobile-story=portrait] .story-motion .story-beat:last-child{min-height:calc(var(--phone-stage-h) * 1.15)}
 [data-mobile-story=portrait] .film-story::after{height:calc(var(--phone-stage-h) * .32)}
 [data-mobile-story=portrait] .story-motion .story-stage[data-entered=true][data-handoff]{opacity:1}
-[data-mobile-story=portrait] .story-motion .story-stage[data-handoff] .story-media{background-image:var(--portrait-handoff)}
+[data-mobile-story=portrait] .story-motion .story-stage[data-handoff] .story-media{background-image:var(--shot-handoff)}
 [data-mobile-story=portrait] #landing-match,
 [data-mobile-story=portrait] .story-motion .story-stage>.story-window{
  display:block;position:absolute;inset:0 0 auto;overflow:hidden;height:var(--phone-raster-h);
@@ -170,10 +170,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
    radial-gradient(ellipse farthest-corner at 10% 89%,rgb(5 8 7 / .80),rgb(7 10 8 / .52) 29%,rgb(7 10 8 / .23) 53%,transparent 77%),
    linear-gradient(180deg,transparent 37%,rgb(8 10 8 / .13) 58%,rgb(6 9 7 / .49) 82%,rgb(6 9 7 / .74) 100%);
 }
-[data-mobile-story=portrait] #landing-match img{
- -webkit-mask-image:linear-gradient(to bottom,transparent,#000 var(--landing-feather,0px),#000 calc(100% - var(--landing-feather,0px)),transparent);
- mask-image:linear-gradient(to bottom,transparent,#000 var(--landing-feather,0px),#000 calc(100% - var(--landing-feather,0px)),transparent);
-}
+
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat{
  min-height:max(var(--phone-stage-h),var(--phone-raster-h));padding-bottom:var(--phone-caption-safe)
 }
@@ -207,3 +204,27 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=shell]::before{background-image:url(assets/motion/poster-shell-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=gallery]::before{background-image:url(assets/motion/poster-gallery-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=roof]::before{background-image:url(assets/motion/poster-roof-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
+
+/* One registered shot behind an irregular cloud edge; only a thin moving band
+   mixes layers. At the end no filter or mask is left above the first frame. */
+#landing-match[data-cut=land],#landing-match[data-cut=crossing]{opacity:1}
+#landing-match[data-cut=crossing]{
+ -webkit-mask:url(assets/motion/cloud-edge-v7.png) center var(--cut-y,0%)/100% 260% no-repeat;
+ mask:url(assets/motion/cloud-edge-v7.png) center var(--cut-y,0%)/100% 260% no-repeat;
+}
+@media(max-width:729px){
+ html[data-phone-gutter=classic]{scrollbar-width:none;scrollbar-gutter:auto}
+ html[data-phone-gutter=classic]::-webkit-scrollbar{display:none;width:0;height:0}
+}
+
+.story-motion .story-stage[data-handoff] .story-media{background-image:var(--shot-handoff)}
+.story-motion .story-stage[data-exit=back]{pointer-events:none;transform:translateY(var(--exit-y,0px));animation:v7-return .23s ease-out both}
+@keyframes v7-return{from{opacity:1}to{opacity:0}}
+/* Match the live shot even if scripts are disabled or motion is reduced. */
+.film-story:not(.story-motion) .story-beat[data-v7-master]::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),var(--v7-wide)}
+@media(max-width:729px) and (orientation:portrait){
+ .film-story:not(.story-motion) .story-beat[data-v7-master]::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),var(--v7-phone)}
+}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-v7-master]::before{background-image:var(--v7-phone)}
+
+.story-motion .story-stage[data-handoff=arrival] .story-media{background-image:var(--shot-handoff),var(--arrival-reserve,none)}

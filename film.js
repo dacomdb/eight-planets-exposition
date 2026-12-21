@@ -30,18 +30,34 @@ let width=0,height=0,dpr=1,mobile=true,range=1,raf=0,mode='',selected=null,orien
 const meshSources=new Map(), requested=new Map(), shots=new Map();
 const mounts = Object.fromEntries(ids.map(id=>[id,$(id)]));
 const arrivalLayer=document.getElementById('landing-match');
-let arrivalPicture=null,arrivalPictureFailed=false,arrivalPictureMode='',legacyGroundAlpha=0;
+let arrivalPicture=null,arrivalPictureFailed=false,arrivalPictureMode='',legacyGroundAlpha=0,arrivalDecoded=false;
+// A small exact F0 travels with the HTML. A slow or failed poster request can
+// never leave a black rectangle between WebGL and the first video callback.
+const reserveFrames=(()=>{try{return JSON.parse($('arrival-reserve')?.textContent||'{}')}catch{return {}}})();
 function prepareArrival(){
   const mode=portraitActive?'portrait':mobile?'landscape-small':'desktop';
   if(arrivalPictureMode===mode)return;
-  arrivalPictureMode=mode;arrivalPictureFailed=false;
-  const image=new Image();image.alt='';image.decoding='async';
-  arrivalPicture=image;
-  arrivalLayer.replaceChildren(image);
-  image.addEventListener('load',schedule,{once:true});
-  image.addEventListener('error',()=>{if(arrivalPicture===image){arrivalPictureFailed=true;schedule()}},{once:true});
-  image.src=mode==='portrait'?'assets/motion/arrival-first-mobile-v6.jpg':'assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg';
+  arrivalPictureMode=mode;arrivalPictureFailed=false;arrivalDecoded=false;
+  const fresh=document.querySelector('[data-scene="arrival"][data-v7-master]'),phone=mode==='portrait';
+  const compact=reserveFrames[phone?'portrait':'desktop'];
+  if(compact)document.documentElement.style.setProperty('--arrival-reserve','url("'+compact+'")');
+  let fullReady=false,failed=0;
+  function paint(src,full){
+    const im=new Image();im.alt='';im.decoding='async';
+    im.onload=()=>{Promise.resolve(im.decode?.()).catch(()=>{}).then(()=>{
+      if(arrivalPictureMode!==mode||!im.naturalWidth||!full&&fullReady)return;
+      if(full)fullReady=true;
+      im.dataset.art=full?'master':'reserve';
+      arrivalLayer.replaceChildren(im);arrivalPicture=im;arrivalDecoded=true;schedule();
+    });};
+    im.onerror=()=>{if(arrivalPictureMode===mode&&++failed===(compact?2:1)&&!arrivalDecoded){arrivalPictureFailed=true;schedule();}};
+    im.src=src;
+  }
+  if(compact)paint(compact,false);
+  paint(fresh?'assets/motion/v7/arrival-'+(phone?'mobile':mobile?'720p':'2160p')+'.jpg':
+    phone?'assets/motion/arrival-first-mobile-v6.jpg':'assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg',true);
 }
+
 let routeAnchor=0;
 const y0=()=>routeAnchor;
 function prog(gl,vs,fs){
@@ -101,13 +117,46 @@ function makeGL(){
       gl.enableVertexAttribArray(a.m);gl.vertexAttribPointer(a.m,1,gl.BYTE,false,10,9);
       gl.drawArrays(gl.TRIANGLES,0,o.n);
     }
-    const cloudPass=(cam,fl,t,alpha)=>{cleanAttribs(); if(alpha>.003)clouds.draw(cam,fl,t,alpha);};
+    let sheet=null;
+    function mobileCloud(cam,fl,t,alpha){
+      // These low-frequency wisps do not require a multi-noise fragment
+      // evaluation at every physical pixel. Upsample the premultiplied sheet.
+      const W=flight.width,H=flight.height,w=Math.max(1,Math.ceil(W*.58)),h=Math.max(1,Math.ceil(H*.58));
+      if(!sheet){
+        const sp=prog(gl,'attribute vec2 xy;varying vec2 uv;void main(){uv=xy*.5+.5;gl_Position=vec4(xy,0.,1.);}',
+          'precision mediump float;varying vec2 uv;uniform sampler2D plate;void main(){gl_FragColor=texture2D(plate,uv);}');
+        const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+        sheet={sp,b,xy:gl.getAttribLocation(sp,'xy'),uni:gl.getUniformLocation(sp,'plate'),tex:gl.createTexture(),fb:gl.createFramebuffer(),w:0,h:0,ok:false};
+        gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,sheet.tex);
+        for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+      }
+      gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,sheet.tex);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,sheet.fb);
+      if(sheet.w!==w||sheet.h!==h){
+        sheet.w=w;sheet.h=h;gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,sheet.tex,0);
+        sheet.ok=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+      }
+      gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
+      if(!sheet.ok){gl.bindFramebuffer(gl.FRAMEBUFFER,null);clouds.draw(cam,fl,t,alpha);return;}
+      gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);clouds.draw(cam,fl,t,alpha);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);
+      gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.useProgram(sheet.sp);
+      gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,sheet.tex);gl.uniform1i(sheet.uni,4);
+      gl.bindBuffer(gl.ARRAY_BUFFER,sheet.b);gl.enableVertexAttribArray(sheet.xy);gl.vertexAttribPointer(sheet.xy,2,gl.FLOAT,false,0,0);
+      gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.disableVertexAttribArray(sheet.xy);gl.activeTexture(gl.TEXTURE0);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);
+    }
+    const cloudRaster=()=>sheet?.ok?[sheet.w,sheet.h,flight.width,flight.height]:null;
+    const cloudPass=(cam,fl,t,alpha)=>{cleanAttribs();if(alpha>.003){if(portraitActive&&t<0)mobileCloud(cam,fl,t,alpha);else clouds.draw(cam,fl,t,alpha);}};
     const ground=(cam,alpha)=>{
       if(!site)return;cleanAttribs();site.draw(cam,alpha);
       for(const id of ids){const data=self.SiteWorld.layout[id];const key=models.has(id+'-high')?id+'-high':id+'-low';if(models.has(key))render(key,cam,data.pos,qa([0,1,0],data.yaw),data.scale,alpha);}
       cleanAttribs();
     };
-    return {begin,render,register,loadEarth,loadRegion,regionState:earth.regionState,models,ground,cloudPass,loadScreen:()=>site?.loadScreen(schedule),siteTris:site?.triangles||0};
+    return {begin,render,register,loadEarth,loadRegion,regionState:earth.regionState,models,ground,cloudPass,cloudRaster,loadScreen:()=>site?.loadScreen(schedule),siteTris:site?.triangles||0};
   }catch(e){console.warn('Режим без WebGL',e);return null;}
 }
 let engine=document.documentElement.classList.contains('motion-intro')?null:makeGL();
@@ -227,6 +276,10 @@ function refreshPhoneWindow(){
 let portraitWidth=-1,portraitOrientation='',portraitActive=false,portraitVersion=0;
 function stabilizePortrait(force=false){
   const root=document.documentElement;
+  // Some embedded desktop-style phone shells reserve an opaque scrollbar rail.
+  // Change only a measured classic gutter; true overlay indicators stay native.
+  if(innerWidth<=729&&innerWidth-root.clientWidth>3)root.dataset.phoneGutter='classic';
+  else if(innerWidth>729)delete root.dataset.phoneGutter;
   const w=root.clientWidth;
   const physical=typeof window.orientation==='number'?window.orientation:null;
   const axis=physical===null?String(screen.orientation?.type||''):String(physical);
@@ -281,6 +334,46 @@ function label(id,x,y,w,h,has){
   n.dataset.missing=String(!has);
 }
 let floatCheck=null, cloudCycle=0,previousCloud=0,stageNotified=false,camMemo=null;
+let visualP=null,visualTime=0,cut=0,cutStart=0,cutAt=0,cutTo=0;
+// Input stays entirely native. Sample only the visual camera with a short
+// time-based filter. Never accumulate a virtual scrollbar or delay anchor jumps.
+function cameraSample(raw,now){
+  const dt=now-visualTime;visualTime=now;
+  if(!portraitActive||pref.matches||selected||launch||document.hidden||visualP===null||dt>200||
+     raw<.11||raw>.97||Math.abs(raw-visualP)>.12){visualP=raw;return raw;}
+  const dx=raw-visualP;
+  if(Math.abs(dx)*range<.30){visualP=raw;return raw;}
+  // Cap lag to 46 CSS px even when the OS hands us a high-velocity fling.
+  const k=-Math.expm1(-clamp(dt,4,80)/48);
+  visualP=raw-clamp(dx*(1-k),-46/range,46/range);schedule();return visualP;
+}
+// An actual cut through a cloud edge. Never park two entire pictures at 50%
+// opacity when a finger stops moving. Reverse from the current reveal amount.
+function evalCut(now){
+  const step=Math.max(0,now-cutAt)/460;
+  return cutTo?Math.min(1,cutStart+step):Math.max(0,cutStart-step);
+}
+function pickCut(raw,now){
+  if(!arrivalDecoded||pref.matches)return;
+  const next=raw>=.894?1:raw<=.879?0:cutTo;
+  if(next!==cutTo){cutStart=evalCut(now);cutAt=now;cutTo=next;}
+}
+function landingCut(raw,now){
+  if(!arrivalDecoded){cut=cutStart=cutTo=0;cutAt=now;}
+  else if(pref.matches){cut=cutStart=cutTo=raw>=.925?1:0;cutAt=now;}
+  else {
+    pickCut(raw,now);
+    if(raw>=.971||raw<=.839){cut=cutStart=cutTo=raw>=.971?1:0;cutAt=now;}
+    else{cut=evalCut(now);if(cut!==cutTo)schedule();}
+  }
+  const state=cut<=0?'air':cut>=1?'land':'crossing';
+  if(arrivalLayer.dataset.cut!==state)arrivalLayer.dataset.cut=state;
+  if(state==='crossing'){
+    const y=(100*cut*cut*(3-2*cut)).toFixed(2)+'%';
+    if(arrivalLayer.style.getPropertyValue('--cut-y')!==y)arrivalLayer.style.setProperty('--cut-y',y);
+  }
+  return cut;
+}
 let skyMemo=null;
 const viewTelemetry=[];
 function makeCameras(p){
@@ -297,8 +390,8 @@ function draw(now){
   const reduce=pref.matches;
   if(launch&&(!started||now-started>2950))stopLaunch();
   const t=launch?clamp((now-started)/2950):-1;
-  const p=phase;
-  if(p>.62&&!reduce)prepareArrival();
+  const p=cameraSample(phase,now);
+  if(p>.62)prepareArrival();
   const kind=p<.13?'title':p<.50?'objects':p<.955?'flight':'square';
   mode=kind;if(stage.dataset.phase!==kind)stage.dataset.phase=kind;
   if(selected&&kind!=='objects')closeDetail(false);
@@ -312,12 +405,16 @@ function draw(now){
   fade('hero',1-step(.076,.147,p));
   fade('explore',1-step(.075,.118,p));
   fade('vdnkh',step(.955,.988,p));
-  const shotP=reduce ? (p<.52?p:p<.72?.60:p<.925?.78:p<.958?.909:1) : p;
+  const landed=landingCut(phase,now);
+  // Keep the last good aerial exposure underneath the moving matte until the
+  // photographed ground is fully opaque. No washed-out ghost of a second view.
+  const shotP=reduce ? (p<.52?p:p<.72?.60:p<.925?.78:p<.958?.909:1) :
+    !arrivalPictureFailed&&p>.881?Math.min(p,.883):p;
   const views=makeCameras(shotP),{base,cam}=views;
   worldPose=cam;
   // Exactly the approved Site easing and path; cloud longitude is a separate time-only layer.
   const earthVis=step(.49,.558,shotP)*(1-step(.862,.917,shotP));
-  if(!reduce&&earthVis>.018&&!launch){if(previousCloud)cloudCycle=(cloudCycle+Math.min(96,now-previousCloud)*.00000059)%1;previousCloud=now;schedule();}else previousCloud=0;
+  if(!reduce&&earthVis>.018&&landed<1&&!launch){if(previousCloud)cloudCycle=(cloudCycle+Math.min(96,now-previousCloud)*.00000059)%1;previousCloud=now;schedule();}else previousCloud=0;
   const cloudTravel=clamp((shotP-.735)/.23);
   const cloudAlpha=launch?1:step(.745,.802,shotP)*(1-step(.916,.982,shotP))*(reduce?.65:1);
   // The R2 painting must dissolve out of the atmosphere, not over a conflicting old building.
@@ -326,21 +423,15 @@ function draw(now){
   const siteAlpha=legacy?step(.867,.939,shotP):0;legacyGroundAlpha=siteAlpha;
   const archiveAlpha=legacy&&!engine?.siteTris&&nearPhoto?step(.855,.95,shotP):0;
   const zoom=reduce?1:mix(1.25,1,step(.86,1,shotP));
-  fade('archive',archiveAlpha);
+  // A transformed but transparent archival fallback can enlarge the root
+  // scroll area when the mobile landing paints outside the sticky surface.
+  // Remove its layout box completely unless that fallback is actually in use.
+  show('archive',archiveAlpha>.0001);fade('archive',archiveAlpha);
   const archiveTransform='scale('+zoom.toFixed(4)+') translateY('+mix(-2,0,step(.89,1,shotP)).toFixed(3)+'%)';
   if(nearPhoto&&$('archive').style.transform!==archiveTransform)$('archive').style.transform=archiveTransform;
   if(!engine){const a=$('fallback'),o=String(earthVis);if(a.style.getPropertyValue('--fallback')!==o)a.style.setProperty('--fallback',o);}
   const videoLayer=window.spaceMotion?.update(p,selected);
-  // A scroll-position match cut, not another playback. Reversing scroll reverses only this blend.
-  const landed=arrivalPicture?.complete&&arrivalPicture.naturalWidth&&!reduce ? step(.886,.943,p) : 0;
-  if(arrivalLayer.style.opacity!==landed.toFixed(4))arrivalLayer.style.opacity=landed.toFixed(4);
-  stage.toggleAttribute('data-mobile-landing',portraitActive&&p>.881&&!reduce);
-  if(portraitActive&&landed>0){
-    // Fade the edge through the existing cloud layer, not a sharp landscape insert.
-    // The mask reaches zero before the identical first video frame is revealed.
-    const softEdge=(22*(1-landed)).toFixed(2)+'px';
-    if(arrivalLayer.style.getPropertyValue('--landing-feather')!==softEdge)arrivalLayer.style.setProperty('--landing-feather',softEdge);
-  }
+  stage.toggleAttribute('data-mobile-landing',portraitActive&&phase>.839&&!reduce);
   const spaceMovie=videoLayer==='objects'||landed>=.9999;
   if(!spaceMovie){
     const skyAlpha=(launch?0:1-step(.64,.811,shotP))*(selected?.54:1);
@@ -463,7 +554,12 @@ function stopLaunch(){
 function prepStars(){prepare(phase);}
 for(const evt of ['wheel','touchstart','pointerdown'])window.addEventListener(evt,e=>{if(e.isTrusted)stopLaunch()},{passive:true,capture:true});
 window.addEventListener('keydown',e=>{if(e.isTrusted)stopLaunch();if(e.key==='Escape')closeDetail();});
-window.addEventListener('scroll',()=>{if(launch&&scrollY>2)stopLaunch();schedule()},{passive:true});
+window.addEventListener('scroll',()=>{
+  if(launch&&scrollY>2)stopLaunch();
+  // Timestamp the native crossing without a layout read. A slow GPU can skip
+  // a composited frame, but cannot stretch a 460ms edit into multiple seconds.
+  pickCut((scrollY-y0())/range,performance.now());schedule();
+},{passive:true});
 window.addEventListener('resize',rescale,{passive:true});
 window.addEventListener('resize',refreshPhoneWindow,{passive:true});
 window.visualViewport?.addEventListener('resize',refreshPhoneWindow,{passive:true});
@@ -491,6 +587,6 @@ $('explore').addEventListener('click',e=>{e.preventDefault();stopLaunch();histor
 window.addEventListener('hashchange',()=>hash());
 started=performance.now();restore();rescale();requestAnimationFrame(()=>hash(false));
 if(test)self.filmQA={
-  read:()=>({p:phase,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
+  read:()=>({p:phase,sample:visualP,cut,cutTo,cloudRaster:engine?.cloudRaster?.()||null,kind:mode,selected,orient:orient.slice(),scale,launch,engine:Boolean(engine),camera:worldPose?.eye,forward:worldPose?.F,rotation:mobile,dimensions:[width,height],mesh:[...(engine?.models.keys()||[])],archive:nearPhoto,site:engine?.siteTris,legacyGroundAlpha,geodata:engine?.regionState(),earth:stage.dataset.earth||'',reduced:pref.matches,float:floatCheck,cloud:pref.matches?0:cloudCycle,story:document.getElementById('about')?.dataset.scene}),
   go:p=>to(p,'instant'),earthFrames:()=>viewTelemetry.slice()
 };

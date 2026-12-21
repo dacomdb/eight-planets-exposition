@@ -10,7 +10,12 @@
   }
   const clipDir='assets/motion/';
   const portraitScene=()=>Boolean(window.EightPortrait?.active);
-  const portraitPoster=name=>clipDir+(name==='arrival'?'arrival-first-mobile-v6.jpg':'poster-'+name+'-mobile-v6.jpg');
+  const v7Names=new Set(beats.filter(b=>b.hasAttribute('data-v7-master')).map(b=>b.dataset.scene));
+  const v7Master=name=>v7Names.has(name);
+  const authoredPoster=(name,phone)=>v7Master(name)?clipDir+'v7/'+name+'-'+(phone?'mobile':mobile.matches?'720p':'2160p')+'.jpg':
+    phone?clipDir+(name==='arrival'?'arrival-first-mobile-v6.jpg':'poster-'+name+'-mobile-v6.jpg'):
+    name==='arrival'?'assets/arrival-first-2160p.jpg':clipDir+'poster-'+name+'.jpg';
+  const portraitPoster=name=>authoredPoster(name,true);
   const samePortrait=(record)=>record?.portrait===portraitScene();
   const endCap=film.querySelector('.story-shade'), reader=film.querySelector('.story-reader');
   let active=null, warm=null, cursor=0, target=-1, raf=0, lastTop=Infinity, lastDirection=1;
@@ -20,10 +25,9 @@
     handoffEpoch++;
     if(name){
       stage.dataset.handoff=name;
-      if(portraitScene())stage.style.setProperty('--portrait-handoff', 'url("'+portraitPoster(name)+'")');
-      else stage.style.removeProperty('--portrait-handoff');
+      stage.style.setProperty('--shot-handoff','url("'+authoredPoster(name,portraitScene())+'")');
     }else{
-      delete stage.dataset.handoff;stage.style.removeProperty('--portrait-handoff');
+      delete stage.dataset.handoff;stage.style.removeProperty('--shot-handoff');
     }
   }
   // These are the three local 120+120 cuts in the shipped build. If the
@@ -60,8 +64,8 @@
   }
   function segment(state,n,complete,fromHold=false){
     const v=state.video, cues=sceneParts(state.index);
-    const inPoint=state.portrait||state.nativePart!==null?0:(cues[n]??0);
-    const outPoint=state.portrait||state.nativePart!==null?Infinity:(cues[n+1]??Infinity);
+    const inPoint=state.continuous||state.portrait||state.nativePart!==null?0:(cues[n]??0);
+    const outPoint=state.continuous||state.portrait||state.nativePart!==null?Infinity:(cues[n+1]??Infinity);
     state.segment=n;
     state.slot=(state.slot||0)+1;
     const current=state.slot;
@@ -74,7 +78,7 @@
         return;
       }
       committed=true;
-      if(complete){if(state.portrait||state.rail)state.segment=part;complete();}
+      if(complete){if(state.continuous||state.portrait||state.rail)state.segment=part;complete();}
       else sceneCaption(state.index,state.segment);
       film.dataset.playback='playing';
     };
@@ -143,9 +147,9 @@
     const controller=new AbortController(),{signal}=controller;
     const v=storedVideo();
     v.className='motion-clip'; v.dataset.scene=getName(i); v.preload='metadata';
-    const portrait=portraitScene(),segmentable=!portrait&&(split[getName(i)]||null);
+    const continuous=v7Master(getName(i)),portrait=portraitScene(),segmentable=!continuous&&!portrait&&(split[getName(i)]||null);
     const rail=!portrait&&i===0&&desktopStory.matches&&Boolean(segmentable);
-    const state={video:v,index:i,portrait,rail,nativePart:segmentable?n:null,ready:false,decoded:false,quality:choice(),stop:false,warmed:false,controller};
+    const state={video:v,index:i,portrait,rail,continuous,nativePart:segmentable?n:null,ready:false,decoded:false,quality:choice(),stop:false,warmed:false,controller};
     let sources=portrait?['portrait-native']:qualitySources(i).filter(q=>!segmentable||segmentable[q]), index=0;
     const use=(allowReuse)=>{
       if(state.stop)return;
@@ -155,7 +159,9 @@
         if(target===i&&!(state.rail&&state.nativePart===1&&active?.rail))fallback(i,'media-unavailable');
         return;
       }
-      state.quality=sources[index++];v.src=state.portrait?clipDir+getName(i)+'-mobile-v6.mp4':clip(i,state.quality,state.nativePart);
+      state.quality=sources[index++];
+      v.src=state.continuous?clipDir+'v7/'+getName(i)+'-'+(state.portrait?'mobile':state.quality)+'.mp4':
+        state.portrait?clipDir+getName(i)+'-mobile-v6.mp4':clip(i,state.quality,state.nativePart);
       if(!allowReuse)v.load();
     };
     v.addEventListener('error',()=>{
@@ -178,8 +184,12 @@
   function fallback(i,why){
     failed=why;
     const still=beats[i].dataset.scene==='strata'?'.jpg':'.webp';
-    let src=portraitScene()?portraitPoster(getName(i)):desktopStory.matches&&i===0?'assets/arrival-first-2160p.jpg':clipDir+'poster-'+getName(i)+'.jpg';
-    const reserve='assets/film-'+getName(i)+still;
+    let src=authoredPoster(getName(i),portraitScene());
+    let reserve='assets/film-'+getName(i)+still;
+    if(i===0&&v7Master(getName(i))){
+      try{const packed=JSON.parse(document.getElementById('arrival-reserve')?.textContent||'{}');
+        reserve=packed[portraitScene()?'portrait':'desktop']||reserve;}catch{}
+    }
     const picture=new Image();picture.decoding='async';
     picture.onload=()=>{
       if(target!==i||failed!==why)return;
@@ -267,7 +277,7 @@
       if(active.rail&&active.nativePart===0){
         continueArrival();return;
       }
-      if(n<0||n>=sceneParts(i).length||active.portrait||active.rail||!split[getName(i)]){
+      if(n<0||n>=sceneParts(i).length||active.continuous||active.portrait||active.rail||!split[getName(i)]){
         i+=lastDirection;
         if(i<0||i>=beats.length)return;
         n=lastDirection>0||desktopStory.matches&&i===0?0:sceneParts(i).length-1;
@@ -293,7 +303,7 @@
       film.dataset.playback='holding';
     }
     if(match(active,i,n)){
-      if(active.portrait||active.rail){
+      if(active.continuous||active.portrait||active.rail){
         active.segment=n;sceneCaption(i,n);
         if(active.heldForTransition&&active.video.paused&&!active.video.ended){
           active.video.play().catch(()=>{});film.dataset.playback='playing';
@@ -312,8 +322,11 @@
     }
     const start=desktopStory.matches&&i===0?0:n;
     if(!match(warm,i,n)||warm?.rail&&warm.nativePart!==0){discard(warm);warm=prepare(i,start);}
+    // A speculative load may already have failed before it became the target.
+    // Complete the poster fallback when entering rather than wait for a second error.
+    if(warm?.failed){fallback(i,'media-unavailable');return;}
     if(warm?.ready){
-      if(warm.warmed&&!warm.rail&&!warm.portrait&&warm.segment!==n){
+      if(warm.warmed&&!warm.continuous&&!warm.rail&&!warm.portrait&&warm.segment!==n){
         const record=warm;record.warmed=false;record.video.style.visibility='hidden';
         show(record);
       }else show(warm);
@@ -331,12 +344,31 @@
     delete reader.dataset.scene;delete reader.dataset.beat;layer.style.backgroundImage='';failed='';
     if(prewarm&&fonts&&!warm)warm=prepare(0,0);
   }
+  let reverseTimer=0,reverseUntil=0;
+  function endReverse(){
+    clearTimeout(reverseTimer);reverseTimer=0;reverseUntil=0;
+    delete stage.dataset.exit;stage.style.removeProperty('--exit-y');
+  }
   function draw(){
     raf=0;
     if(noMotion||reduced.matches)return;
     const y=scrollY,g=measurePage(),h=g.h,top=g.top-y;
     if(Math.abs(top-lastTop)>2)lastDirection=top<lastTop?1:-1;
     lastTop=top;
+    const enterAt=portraitScene()?0:h*.02;
+    if((portraitScene()||desktopStory.matches)&&!reduced.matches&&active?.index===0&&
+       stage.dataset.playing==='true'&&top>enterAt&&top<h*.20&&
+       (stage.dataset.entered==='true'||reverseUntil>performance.now())){
+      if(!reverseUntil){
+        // Keep the installed first-shot decoder still. Do not copy pixels on the
+        // main thread, seek, destroy it, or start a second video on reversal.
+        active.video.pause();active.heldForTransition=true;reverseUntil=performance.now()+240;
+        stage.dataset.exit='back';stage.dataset.entered='false';
+        reverseTimer=setTimeout(()=>{endReverse();schedule();},260);
+      }
+      stage.style.setProperty('--exit-y',(-Math.max(0,top)).toFixed(1)+'px');return;
+    }
+    if(reverseUntil&&(top<=enterAt||top>=h*.20))endReverse();
     if(top>h*.20){
       if(active||target>=0||(top<=h*1.65?!match(warm,0,0):!!warm))resetEntry(top<=h*1.65);
       return;
@@ -344,7 +376,6 @@
     if(g.bottom-y<0){request(-1);return;}
     // A real shot, running at its encoded frame cadence, follows each reading stop.
     // The wheel only chooses the next shot; it never seeks the decoder.
-    const enterAt=portraitScene()?0:h*.02;
     if(top>enterAt){
       stage.dataset.entered='false';setHandoff();
       if(active?.video&&!active.video.paused)active.video.pause();
