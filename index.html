@@ -2,7 +2,7 @@
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>html{background:#050608}.motion-intro #intro-gate{position:fixed;inset:0;z-index:90;background:#050608;pointer-events:auto}.motion-intro #intro-gate:not([hidden]){display:block}.motion-intro #intro-gate video{width:100%;height:100%;object-fit:cover;opacity:0}.intro-wordmark{display:none}.motion-intro .intro-wordmark{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:19px;color:#F6F1E7;font:600 13px Montserrat,Arial,sans-serif}</style>
-<script>try{var p=new URLSearchParams(location.search);if(!p.has('skip')&&!location.hash&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!sessionStorage.getItem('eight-motion-intro'))document.documentElement.classList.add('motion-intro')}catch(e){if(!location.hash)document.documentElement.classList.add('motion-intro')}setTimeout(function(){if(!window.motionIntroRunning)document.documentElement.classList.remove('motion-intro')},1700)</script>
+<script>try{var p=new URLSearchParams(location.search);if(self===top&&p.get('from')==='tilda'){sessionStorage.removeItem('eight-motion-intro');p.delete('from');history.replaceState(history.state,'',location.pathname+(p.size?'?'+p.toString():'')+location.hash)}if(!p.has('skip')&&!location.hash&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!sessionStorage.getItem('eight-motion-intro'))document.documentElement.classList.add('motion-intro')}catch(e){if(!location.hash)document.documentElement.classList.add('motion-intro')}setTimeout(function(){if(!window.motionIntroRunning)document.documentElement.classList.remove('motion-intro')},1700)</script>
 <meta name="theme-color" content="#050608"><title>Восемь планет</title><link rel="icon" href="assets/logo-mark.png" type="image/png">
 <link rel="preload" href="assets/montserrat.ttf" as="font" type="font/ttf" crossorigin><link rel="stylesheet" href="film.css"><link rel="stylesheet" href="motion.css">
 </head><body>
@@ -82,4 +82,4 @@
 </footer>
 <noscript><style>.route{height:auto}.stage{position:relative}.archive{opacity:.6;background-image:url(assets/vdnkh.jpg)}.explore{display:none}</style></noscript>
 <script src="media60.js" defer></script><script src="intro-motion.js" defer></script><script src="world-flight.js" defer></script><script src="site-world.js" defer></script><script src="return.js" defer></script><script src="space-motion.js" defer></script><script src="film.js" defer></script><script src="story-motion.js" defer></script>
-<script src="tilda-frame-ready.js" defer></script></body></html>
+<script src="tilda-frame-ready.js?dispatch=3" defer></script></body></html>
