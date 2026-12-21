@@ -12,7 +12,9 @@
   const portraitScene=()=>Boolean(window.EightPortrait?.active);
   const masters=new Map(beats.flatMap(b=>b.hasAttribute('data-v8-master')?[[b.dataset.scene,'v8']]:b.hasAttribute('data-v7-master')?[[b.dataset.scene,'v7']]:[]));
   const ultraScenes=new Set(beats.filter(x=>x.hasAttribute('data-native-2160p')).map(x=>x.dataset.scene));
-  const authoredPoster=(name,phone)=>masters.has(name)?clipDir+masters.get(name)+'/'+name+'-'+(phone?'mobile':mobile.matches?'720p':masters.get(name)==='v8'&&!ultraScenes.has(name)?'1080p':'2160p')+'.jpg':
+  const touchPrimary=matchMedia('(pointer:coarse)');
+  const nativeUltra=name=>desktopStory.matches&&!touchPrimary.matches&&ultraScenes.has(name)&&choice()==='2160p';
+  const authoredPoster=(name,phone)=>masters.has(name)?clipDir+masters.get(name)+'/'+name+'-'+(phone?'mobile':mobile.matches?'720p':masters.get(name)==='v8'&&!nativeUltra(name)?'1080p':'2160p')+'.jpg':
     phone?clipDir+(name==='arrival'?'arrival-first-mobile-v6.jpg':'poster-'+name+'-mobile-v6.jpg'):
     name==='arrival'?'assets/arrival-first-2160p.jpg':clipDir+'poster-'+name+'.jpg';
   const portraitPoster=name=>authoredPoster(name,true);
@@ -123,7 +125,7 @@
   }
   function qualitySources(i){
     const possible=window.Motion60?.order()||[choice(),'1080p','720p','2160p'];
-    if(masters.get(getName(i))==='v8')return [...new Set(possible)].filter(q=>q==='1080p'||q==='720p'||q==='2160p'&&ultraScenes.has(getName(i)));
+    if(masters.get(getName(i))==='v8')return [...new Set(possible)].filter(q=>q==='1080p'||q==='720p'||q==='2160p'&&nativeUltra(getName(i)));
     if(!metadata||!Array.isArray(metadata[getName(i)]))return [...new Set(possible)];
     return possible.filter(q=>metadata[getName(i)].includes(q));
   }
