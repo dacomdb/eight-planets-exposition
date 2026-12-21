@@ -23,8 +23,8 @@
     return sum(xsc(a,Math.sin((1-t)*a0)/s0),xsc(b,Math.sin(t*a0)/s0));
   }
   const anchor=P=>[
-    [0,130,.0,0,.0,0],[.45,130,.0,0,.0,0],[.55,50,.08,-.255,-.38,0],[.68,12.95,.72,-.03,.024,-.015],[.79,1.17,.93,.045,-1.23,-.16],
-    [.88,.22,1,.005,.12,-.09],[.94,.075,1,0,.045,-.04],[1,.024,1,0,0,0]
+    [0,130,.0,0,.0,0],[.45,130,.0,0,.0,0],[.55,50,.08,-.255,-.38,0],[.68,12.95,.72,-.03,.024,-.015],[.79,1.17,.93,.005,.076,-.033],
+    [.88,.22,1,0,.12,-.016],[.94,.075,1,0,.14,-.004],[1,.024,1,0,0,0]
   ];
   function curve(q,key,log=false){
     const c=anchor();
@@ -53,11 +53,36 @@
   function makeCloud(gl){
     const frag=`
       precision highp float; varying vec2 v;
-      uniform vec3 ro,cf,cr,cu;uniform vec2 lens;uniform float flight, launch,opacity;
+      uniform vec3 ro,cf,cr,cu;uniform vec2 lens;uniform float flight, launch,opacity,mantle,wind,raster;
       float rnd(vec2 x){vec3 p=fract(vec3(x.xyx)*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
       float nois(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(rnd(i),rnd(i+vec2(1.,0.)),f.x),mix(rnd(i+vec2(0.,1.)),rnd(i+vec2(1.,1.)),f.x),f.y);}
       float fbm(vec2 x){mat2 t=mat2(.8,.6,-.6,.8);return .53*nois(x)+.24*nois(t*x*2.08)+.12*nois(x*4.25)+.07*nois(t*x*8.46)+.035*nois(x*17.71);}
       float form(vec2 p){vec2 j=vec2(nois(p*.23+10.),nois(p*.22-7.));return fbm(p+3.*j);}
+      float rand3(vec3 p){
+        p=fract(p*vec3(.1031,.11369,.13787));p+=dot(p,p.yzx+19.19);
+        return fract((p.x+p.y)*p.z);
+      }
+      float noise3(vec3 p){
+        vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+        vec4 a=vec4(rand3(i),rand3(i+vec3(1.,0.,0.)),rand3(i+vec3(0.,1.,0.)),rand3(i+vec3(1.,1.,0.)));
+        vec4 b=vec4(rand3(i+vec3(0.,0.,1.)),rand3(i+vec3(1.,0.,1.)),rand3(i+vec3(0.,1.,1.)),rand3(i+vec3(1.,1.,1.)));
+        vec4 k=mix(a,b,f.z);return mix(mix(k.x,k.y,f.x),mix(k.z,k.w,f.x),f.y);
+      }
+      vec3 scatter(vec3 d,vec3 p,float depth){
+        vec3 plume=vec3(.7*wind,3.8*flight,wind*.45+flight*10.0)+vec3(p.x*.40,0.,p.z*.34);
+        float integrated=0.,shadow=0.;
+        for(int i=0;i<4;i++){
+          if(i>=2&&raster<.8)break;
+          vec3 q=plume+d*(1.9+float(i)*.67);
+          float broad=noise3(q*.95),detail=raster<.8?broad:noise3(q*2.35);
+          float qd=smoothstep(.22,.83,.76*broad+.24*detail);
+          shadow+=qd*(.112+float(i)*.028);
+          integrated+=(1.-integrated)*qd*(.32+.25*depth);
+        }
+        float sunlight=smoothstep(-.4,.8,d.y*.64-d.x*.29);
+        vec3 lit=mix(vec3(.47,.53,.60),vec3(.84,.86,.86),clamp(.24+sunlight*.37+shadow*.51,0.,1.));
+        return mix(lit,vec3(.81,.825,.81),integrated*.22);
+      }
       vec4 deck(vec3 r,float h,float scale,float seed,float cutoff,vec3 lit){
         if(r.y>=-.008)return vec4(0.);float t=(h-ro.y)/r.y; if(t<=0.||t>135.)return vec4(0.);
         vec2 p=(ro.xz+r.xz*t)*scale+vec2(seed,seed*.758);
@@ -89,17 +114,22 @@
         float cA=1.-(1.-a.a*.88)*(1.-b.a*.88)*(1.-c.a);
         float m=max(cA*mix(.97,.76,smoothstep(.45,1.,flight)),thick);
         lit=mix(lit,vec3(.63,.70,.78),thick*.33);
-        float hole=(1.-smoothstep(.15,.83,length(vec2(v.x*.77,(v.y+.16)*1.12))+.17*form(pr.xz+v*3.2)))*smoothstep(.62,.87,flight);gl_FragColor=vec4(lit,(m*mix(.86,1.,cover))*opacity*(1.-hole*.94));
+        float hole=(1.-smoothstep(.15,.83,length(vec2(v.x*.77,(v.y+.16)*1.12))+.17*form(pr.xz+v*3.2)))*smoothstep(.62,.87,flight);
+        float w=mantle*mantle;
+        vec3 vapour=lit; if(mantle>.035)vapour=scatter(d,pr,mantle);
+        float a0=(m*mix(.86,1.,cover))*opacity*(1.-hole*.94);
+        // Accumulated scattering; full occlusion uses the same ray field between coordinate scales.
+        gl_FragColor=vec4(mix(lit,vapour,w),a0+(1.-a0)*w);
       }`.replace('h-ro.y','h-pr.y').replace('vec4 deck(vec3 r,','vec4 deck(vec3 pr,vec3 r,').replace('ro.xz+r.xz*t','pr.xz+r.xz*t').replaceAll('deck(local,','deck(pr,local,').replace('smoothstep(134.,38.,t)','(1.-smoothstep(38.,134.,t))');
     const vs='attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}';
     const prog=program(gl,vs,frag),b=gl.createBuffer(),a=gl.getAttribLocation(prog,'p');
     gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-    const u=Object.fromEntries(['ro','cf','cr','cu','lens','flight','launch','opacity'].map(k=>[k,gl.getUniformLocation(prog,k)]));
-    function draw(cam,f,l,o){
+    const u=Object.fromEntries(['ro','cf','cr','cu','lens','flight','launch','opacity','mantle','wind','raster'].map(k=>[k,gl.getUniformLocation(prog,k)]));
+    function draw(cam,f,l,o,depth=0,breeze=0){
       if(o<.004)return;
       gl.useProgram(prog); gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);
       gl.uniform3fv(u.ro,cam.eye);gl.uniform3fv(u.cf,cam.F);gl.uniform3fv(u.cr,cam.R);gl.uniform3fv(u.cu,cam.V);
-      gl.uniform2f(u.lens,cam.sx,cam.sy);gl.uniform1f(u.flight,f);gl.uniform1f(u.launch,l);gl.uniform1f(u.opacity,o);
+      gl.uniform2f(u.lens,cam.sx,cam.sy);gl.uniform1f(u.flight,f);gl.uniform1f(u.launch,l);gl.uniform1f(u.opacity,o);gl.uniform1f(u.mantle,depth);gl.uniform1f(u.wind,breeze);gl.uniform1f(u.raster,window.EightPortrait?.active?.60:1);
       gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
       gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);
     }
