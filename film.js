@@ -186,11 +186,45 @@ function drawSky(cam,o){
 
 function coords(x,y,z,cam){const d=cam.eye[2]-z;return [(x*2-1)*d/cam.sx,(1-y*2)*d/cam.sy,z];}
 function orient0(id){const [yaw,pitch]=data[id].base;return qm(qa([1,0,0],pitch),qa([0,1,0],yaw));}
-function rescale(){
-  width=stage.clientWidth;height=stage.clientHeight;range=Math.max(1,route.scrollHeight-height);mobile=mobileQ.matches;
+// iOS browser controls and the Tilda frame can change height without a layout rotation.
+const portraitViewport=matchMedia('(max-width:729px) and (orientation:portrait)');
+let portraitWidth=-1,portraitOrientation='',portraitActive=false,portraitVersion=0;
+function stabilizePortrait(force=false){
+  const root=document.documentElement;
+  const w=root.clientWidth;
+  const physical=typeof window.orientation==='number'?window.orientation:null;
+  const axis=physical===null?String(screen.orientation?.type||''):String(physical);
+  if(!force&&portraitWidth===w&&portraitOrientation===axis)return;
+  portraitWidth=w;portraitOrientation=axis;
+  // iOS reports actual handset rotation even if an embedded viewport is temporarily short.
+  const next=w<=729&&(physical===null?portraitViewport.matches:Math.abs(physical)%180===0);
+  if(!next){
+    if(portraitActive){delete root.dataset.mobileStory;root.style.removeProperty('--phone-stage-h');portraitVersion++;}
+    portraitActive=false;return;
+  }
+  const probe=document.createElement('div');
+  probe.style.cssText='position:fixed;inset:auto auto 0 0;width:0;height:100vh;visibility:hidden;pointer-events:none';
+  if(CSS.supports('height','100svh'))probe.style.height='100svh';
+  document.body.append(probe);
+  const h=Math.round(probe.getBoundingClientRect().height)||root.clientHeight;
+  probe.remove();
+  if(h<1)return;
+  root.style.setProperty('--phone-stage-h',h+'px');root.dataset.mobileStory='portrait';
+  portraitActive=true;portraitVersion++;
+}
+window.EightPortrait={get active(){return portraitActive},get revision(){return portraitVersion}};
+function rescale(forcePortrait=false){
+  stabilizePortrait(forcePortrait===true);
+  const formerWidth=width,formerHeight=height,formerDpr=dpr;
+  width=stage.clientWidth;height=stage.clientHeight;mobile=mobileQ.matches;
+  // Desktop keeps its finished landing pinned under the next viewport. Do not
+  // count that extra viewport as flight: the original camera timing is unchanged.
+  const stickyTail=!mobile&&!pref.matches?height:0;
+  range=Math.max(1,route.scrollHeight-height-stickyTail);
   routeAnchor=route.getBoundingClientRect().top+scrollY;
   const maxDpr=mobile?1.55:1.65;
   dpr=Math.max(.65,Math.min(Math.max(1.2,devicePixelRatio||1),maxDpr,Math.sqrt((mobile?1750000:3100000)/(Math.max(1,width*height)))));
+  if(portraitActive&&formerWidth===width&&formerHeight===height&&formerDpr===dpr){schedule();return;}
   for(const canvas of [sc,flight]){canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);}
   skyStamp=null;schedule();
 }
@@ -381,6 +415,13 @@ for(const evt of ['wheel','touchstart','pointerdown'])window.addEventListener(ev
 window.addEventListener('keydown',e=>{if(e.isTrusted)stopLaunch();if(e.key==='Escape')closeDetail();});
 window.addEventListener('scroll',()=>{if(launch&&scrollY>2)stopLaunch();schedule()},{passive:true});
 window.addEventListener('resize',rescale,{passive:true});
+let rotateRaf=0;
+function rotated(){
+  cancelAnimationFrame(rotateRaf);
+  rotateRaf=requestAnimationFrame(()=>{rotateRaf=requestAnimationFrame(()=>rescale(true));});
+}
+window.addEventListener('orientationchange',rotated,{passive:true});
+screen.orientation?.addEventListener?.('change',rotated);
 let routeView=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)schedule();},{rootMargin:'100px'});
 routeView.observe(route);
 window.addEventListener('pageshow',rescale);
