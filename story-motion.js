@@ -10,7 +10,7 @@
   }
   const clipDir='assets/motion/';
   const portraitScene=()=>Boolean(window.EightPortrait?.active);
-  const portraitPoster=name=>clipDir+(name==='arrival'?'arrival-first-mobile.jpg':'poster-'+name+'-mobile.jpg');
+  const portraitPoster=name=>clipDir+(name==='arrival'?'arrival-first-mobile-v6.jpg':'poster-'+name+'-mobile-v6.jpg');
   const samePortrait=(record)=>record?.portrait===portraitScene();
   const endCap=film.querySelector('.story-shade'), reader=film.querySelector('.story-reader');
   let active=null, warm=null, cursor=0, target=-1, raf=0, lastTop=Infinity, lastDirection=1;
@@ -155,7 +155,7 @@
         if(target===i&&!(state.rail&&state.nativePart===1&&active?.rail))fallback(i,'media-unavailable');
         return;
       }
-      state.quality=sources[index++];v.src=state.portrait?clipDir+getName(i)+'-mobile.mp4':clip(i,state.quality,state.nativePart);
+      state.quality=sources[index++];v.src=state.portrait?clipDir+getName(i)+'-mobile-v6.mp4':clip(i,state.quality,state.nativePart);
       if(!allowReuse)v.load();
     };
     v.addEventListener('error',()=>{

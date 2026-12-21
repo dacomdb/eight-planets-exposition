@@ -40,7 +40,7 @@ function prepareArrival(){
   arrivalLayer.replaceChildren(image);
   image.addEventListener('load',schedule,{once:true});
   image.addEventListener('error',()=>{if(arrivalPicture===image){arrivalPictureFailed=true;schedule()}},{once:true});
-  image.src=mode==='portrait'?'assets/motion/arrival-first-mobile.jpg':'assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg';
+  image.src=mode==='portrait'?'assets/motion/arrival-first-mobile-v6.jpg':'assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg';
 }
 let routeAnchor=0;
 const y0=()=>routeAnchor;
@@ -191,6 +191,39 @@ function coords(x,y,z,cam){const d=cam.eye[2]-z;return [(x*2-1)*d/cam.sx,(1-y*2)
 function orient0(id){const [yaw,pitch]=data[id].base;return qm(qa([1,0,0],pitch),qa([0,1,0],yaw));}
 // iOS browser controls and the Tilda frame can change height without a layout rotation.
 const portraitViewport=matchMedia('(max-width:729px) and (orientation:portrait)');
+let paintRaf=0,paintIdle=0,lastPaintInner=0,lastPaintVisual=0,awaitingVisualGrowth=null;
+function paintPhoneWindow(){
+  if(!portraitActive)return;
+  const vv=window.visualViewport;
+  if(vv&&Math.abs(vv.scale-1)>.025)return;
+  // Telegram alters its iframe height as the browser UI moves. Some WebKit
+  // views keep the old dvh during a growth, even while visualViewport is live.
+  const inner=Math.round(innerHeight), visual=Math.round(vv?.height||innerHeight);
+  if(visual<=0||inner<=0)return;
+  // The host can report one completed grow on innerHeight before WebKit has
+  // delivered the corresponding visualViewport event. Paint that expanse now;
+  // all visual-only changes and any zoom still follow the real visual viewport.
+  if(lastPaintInner&&inner>lastPaintInner&&visual===lastPaintVisual&&visual<inner){
+    awaitingVisualGrowth={inner,visual};
+  }else if(awaitingVisualGrowth&&(inner!==awaitingVisualGrowth.inner||visual!==awaitingVisualGrowth.visual)){
+    awaitingVisualGrowth=null;
+  }
+  lastPaintInner=inner;lastPaintVisual=visual;
+  const h=awaitingVisualGrowth?inner:visual;
+  const root=document.documentElement;
+  const top=Math.max(0,Math.round(vv?.offsetTop||0));
+  const size=h+'px',offset=top+'px';
+  if(root.style.getPropertyValue('--phone-paint-h')!==size)root.style.setProperty('--phone-paint-h',size);
+  if(root.style.getPropertyValue('--phone-paint-top')!==offset)root.style.setProperty('--phone-paint-top',offset);
+}
+function refreshPhoneWindow(){
+  if(!portraitActive)return;
+  paintPhoneWindow();
+  cancelAnimationFrame(paintRaf);clearTimeout(paintIdle);
+  paintRaf=requestAnimationFrame(paintPhoneWindow);
+  // A second read catches panels which report their final size after the event.
+  paintIdle=setTimeout(paintPhoneWindow,130);
+}
 let portraitWidth=-1,portraitOrientation='',portraitActive=false,portraitVersion=0;
 function stabilizePortrait(force=false){
   const root=document.documentElement;
@@ -202,7 +235,9 @@ function stabilizePortrait(force=false){
   // iOS reports actual handset rotation even if an embedded viewport is temporarily short.
   const next=w<=729&&(physical===null?portraitViewport.matches:Math.abs(physical)%180===0);
   if(!next){
-    if(portraitActive){delete root.dataset.mobileStory;root.style.removeProperty('--phone-stage-h');portraitVersion++;}
+    delete root.dataset.phonePaintReady;
+    lastPaintInner=0;lastPaintVisual=0;awaitingVisualGrowth=null;
+    if(portraitActive){delete root.dataset.mobileStory;root.style.removeProperty('--phone-stage-h');root.style.removeProperty('--phone-paint-h');root.style.removeProperty('--phone-paint-top');portraitVersion++;}
     portraitActive=false;return;
   }
   const probe=document.createElement('div');
@@ -213,7 +248,12 @@ function stabilizePortrait(force=false){
   probe.remove();
   if(h<1)return;
   root.style.setProperty('--phone-stage-h',h+'px');root.dataset.mobileStory='portrait';
-  portraitActive=true;portraitVersion++;
+  portraitActive=true;portraitVersion++;refreshPhoneWindow();
+  delete root.dataset.phonePaintReady;
+  const openingVersion=portraitVersion;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(portraitActive&&portraitVersion===openingVersion)root.dataset.phonePaintReady='true';
+  }));
 }
 window.EightPortrait={get active(){return portraitActive},get revision(){return portraitVersion}};
 function rescale(forcePortrait=false){
@@ -294,6 +334,7 @@ function draw(now){
   // A scroll-position match cut, not another playback. Reversing scroll reverses only this blend.
   const landed=arrivalPicture?.complete&&arrivalPicture.naturalWidth&&!reduce ? step(.886,.943,p) : 0;
   if(arrivalLayer.style.opacity!==landed.toFixed(4))arrivalLayer.style.opacity=landed.toFixed(4);
+  stage.toggleAttribute('data-mobile-landing',portraitActive&&p>.881&&!reduce);
   if(portraitActive&&landed>0){
     // Fade the edge through the existing cloud layer, not a sharp landscape insert.
     // The mask reaches zero before the identical first video frame is revealed.
@@ -424,6 +465,9 @@ for(const evt of ['wheel','touchstart','pointerdown'])window.addEventListener(ev
 window.addEventListener('keydown',e=>{if(e.isTrusted)stopLaunch();if(e.key==='Escape')closeDetail();});
 window.addEventListener('scroll',()=>{if(launch&&scrollY>2)stopLaunch();schedule()},{passive:true});
 window.addEventListener('resize',rescale,{passive:true});
+window.addEventListener('resize',refreshPhoneWindow,{passive:true});
+window.visualViewport?.addEventListener('resize',refreshPhoneWindow,{passive:true});
+window.visualViewport?.addEventListener('scroll',paintPhoneWindow,{passive:true});
 let rotateRaf=0;
 function rotated(){
   cancelAnimationFrame(rotateRaf);
