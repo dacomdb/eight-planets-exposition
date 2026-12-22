@@ -40,7 +40,7 @@ function prepareArrival(){
   arrivalLayer.replaceChildren(image);
   image.addEventListener('load',schedule,{once:true});
   image.addEventListener('error',()=>{if(arrivalPicture===image){arrivalPictureFailed=true;schedule()}},{once:true});
-  image.src=mode==='portrait'?'assets/motion/arrival-first-mobile-v6.jpg':'assets/arrival-first-'+(mobile?'720p':'2160p')+'.jpg';
+  image.src='assets/motion/vdnkh/arrival-'+(mode==='portrait'?'mobile':mobile?'720p':'1080p')+'.jpg';
 }
 let routeAnchor=0;
 const y0=()=>routeAnchor;

@@ -10,7 +10,7 @@
   }
   const clipDir='assets/motion/';
   const portraitScene=()=>Boolean(window.EightPortrait?.active);
-  const portraitPoster=name=>clipDir+(name==='arrival'?'arrival-first-mobile-v6.jpg':'poster-'+name+'-mobile-v6.jpg');
+  const portraitPoster=name=>clipDir+(name==='arrival'?'vdnkh/arrival-mobile.jpg':'poster-'+name+'-mobile-v6.jpg');
   const samePortrait=(record)=>record?.portrait===portraitScene();
   const endCap=film.querySelector('.story-shade'), reader=film.querySelector('.story-reader');
   let active=null, warm=null, cursor=0, target=-1, raf=0, lastTop=Infinity, lastDirection=1;
@@ -33,7 +33,7 @@
   let metadata=null,cueTimes=shippedCues,split=shippedSplit,manifestReady=false,noMotion=false,fonts=false;
   const storedVideo=()=>{const v=document.createElement('video');v.muted=v.defaultMuted=true;v.playsInline=true;if(window.EightPortrait?.active){v.setAttribute('muted','');v.setAttribute('playsinline','');v.setAttribute('webkit-playsinline','');}v.autoplay=false;v.disablePictureInPicture=true;v.tabIndex=-1;v.setAttribute('aria-hidden','true');v.setAttribute('disableRemotePlayback','');return v;};
   const getName=(i,s='')=>beats[i]?.dataset.scene+s;
-  const clip=(i,quality,n)=>clipDir+getName(i,'-'+quality)+(n===null?'':'-s'+n)+'.mp4';
+  const clip=(name,quality,n)=>clipDir+(name==='arrival'?'vdnkh/':'')+name+'-'+quality+(n===null?'':'-s'+n)+'.mp4';
   const sourceBeats=beats.map(b=>{
     const title=b.querySelector('h2,h3');
     const text=b.querySelector('p')?.textContent.trim()||'';
@@ -155,7 +155,11 @@
         if(target===i&&!(state.rail&&state.nativePart===1&&active?.rail))fallback(i,'media-unavailable');
         return;
       }
-      state.quality=sources[index++];v.src=state.portrait?clipDir+getName(i)+'-mobile-v6.mp4':clip(i,state.quality,state.nativePart);
+      state.quality=sources[index++];
+      const name=getName(i);
+      v.src=state.portrait
+        ? name==='arrival'?clipDir+'vdnkh/arrival-mobile.mp4':clipDir+name+'-mobile-v6.mp4'
+        : clip(name,state.quality,state.nativePart);
       if(!allowReuse)v.load();
     };
     v.addEventListener('error',()=>{
@@ -178,7 +182,10 @@
   function fallback(i,why){
     failed=why;
     const still=beats[i].dataset.scene==='strata'?'.jpg':'.webp';
-    let src=portraitScene()?portraitPoster(getName(i)):desktopStory.matches&&i===0?'assets/arrival-first-2160p.jpg':clipDir+'poster-'+getName(i)+'.jpg';
+    const name=getName(i);
+    let src=portraitScene()?portraitPoster(name):name==='arrival'
+      ?clipDir+'vdnkh/arrival-'+(desktopStory.matches?'1080p':'720p')+'.jpg'
+      :clipDir+'poster-'+name+'.jpg';
     const reserve='assets/film-'+getName(i)+still;
     const picture=new Image();picture.decoding='async';
     picture.onload=()=>{

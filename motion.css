@@ -53,7 +53,7 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 
 
 /* Static mode uses stills sampled from the same corrected moving camera masters. */
-.film-story .story-beat[data-scene=arrival]::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/poster-arrival.jpg),url(assets/film-arrival.webp);background-position:center;background-size:cover;background-repeat:no-repeat}
+.film-story .story-beat[data-scene=arrival]::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/vdnkh/arrival-1080p.jpg),url(assets/film-arrival.webp);background-position:center;background-size:cover;background-repeat:no-repeat}
 .film-story .story-beat[data-scene=strata]::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/poster-strata.jpg),url(assets/film-strata.jpg);background-position:center;background-size:cover;background-repeat:no-repeat}
 .film-story .story-beat[data-scene=concrete]::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/poster-concrete.jpg),url(assets/film-concrete.webp);background-position:center;background-size:cover;background-repeat:no-repeat}
 .film-story .story-beat[data-scene=printing]::before{background-image:linear-gradient(180deg,transparent 35%,#101110bb 100%),url(assets/motion/poster-printing.jpg),url(assets/film-printing.webp);background-position:center;background-size:cover;background-repeat:no-repeat}
@@ -195,12 +195,12 @@ html.motion-intro{overflow:hidden;scrollbar-gutter:stable}
 }
 @media(min-width:730px){
  .story-motion .story-stage[data-entered=true][data-handoff]{opacity:1}
- .story-motion .story-stage[data-handoff=arrival] .story-media{background-image:url(assets/arrival-first-2160p.jpg)}
+ .story-motion .story-stage[data-handoff=arrival] .story-media{background-image:url(assets/motion/vdnkh/arrival-1080p.jpg)}
  .story-motion .story-stage[data-handoff=strata] .story-media{background-image:url(assets/motion/poster-strata.jpg)}
 }
 
 /* Reduced motion keeps the same portrait composition, without a moving decoder. */
-[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:url(assets/motion/arrival-first-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
+[data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=arrival]::before{background-image:url(assets/motion/vdnkh/arrival-mobile.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=strata]::before{background-image:url(assets/motion/poster-strata-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=concrete]::before{background-image:url(assets/motion/poster-concrete-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
 [data-mobile-story=portrait] .film-story:not(.story-motion) .story-beat[data-scene=printing]::before{background-image:url(assets/motion/poster-printing-mobile-v6.jpg);background-size:max(100vw,calc(var(--phone-art-h) * .5)) var(--phone-art-h);background-position:center var(--phone-art-y)}
